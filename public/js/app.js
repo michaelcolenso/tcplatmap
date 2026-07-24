@@ -20,6 +20,13 @@
 
   function parseLegacyDate(s) {
     const t = String(s ?? "").trim();
+    const iso = /^(\d{4})-(\d{2})-(\d{2})/.exec(t);
+    if (iso) {
+      const yyyy = Number(iso[1]);
+      const mm = Number(iso[2]);
+      const dd = Number(iso[3]);
+      return new Date(yyyy, mm - 1, dd);
+    }
     const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(t);
     if (!m) return null;
     const mm = Number(m[1]);
