@@ -82,6 +82,11 @@ function normalize(feature) {
       plat_name: platName,
       plat_slug: platName ? slugify(platName) : null,
       tier: 0,
+      // Map-rendering-only fields (not stored in D1, only in the R2 geometry
+      // export): classdesc drives marker color, year_built only exists for
+      // residential parcels in this source (no separate commercial field).
+      classdesc: cleanValue(a.CLASSDSCRP),
+      year_built: Number(a.RESYRBLT) || null,
     },
   };
 }

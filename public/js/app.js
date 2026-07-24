@@ -60,14 +60,14 @@
 
   function setPropertyInfo(props) {
     const street = props?.propstreetcombined ?? props?.address ?? "Unknown address";
+    // Owner names are deliberately never included in the geometry feed served
+    // by /api/geojson (bulk-downloadable), only in the one-parcel-at-a-time
+    // /parcel/:slug page, which itself gates on OWNER_NAMES_ENABLED.
     const owner = props?.ownername1 ?? "Suppressed";
     const assessed = Number(props?.adjass_3 ?? props?.assessed_value ?? 0);
     const lotAcres = props?.land_netAcres ?? props?.acreage ?? "NA";
-    const propclass = String(props?.propclass ?? "");
 
-    let yearBuilt = "NA";
-    if (propclass === "201") yearBuilt = props?.cib_yearbuilt ?? "NA";
-    else if (propclass === "401") yearBuilt = props?.resb_yearbuilt ?? "NA";
+    const yearBuilt = props?.year_built ?? "NA";
 
     elProperty.innerHTML = [
       `<h3>${escapeHtml(street)}</h3>`,
@@ -178,9 +178,9 @@
     console.error("Leaflet GeoJSON layer factory not found on L.");
   }
 
-  fetch("/js/tcgeo.json", { cache: "no-store" })
+  fetch("/api/geojson", { cache: "no-store" })
     .then((r) => {
-      if (!r.ok) throw new Error(`Failed to load tcgeo.json: ${r.status}`);
+      if (!r.ok) throw new Error(`Failed to load parcel geometry: ${r.status}`);
       return r.json();
     })
     .then((geojson) => {
@@ -191,7 +191,7 @@
             color: "rgba(255,255,255,1)",
             weight: 0.5,
             fillColor: classColor(props),
-            fillOpacity: quantizeOpacity(props?.adjass_3),
+            fillOpacity: quantizeOpacity(props?.adjass_3 ?? props?.assessed_value),
           };
         },
         onEachFeature: (feature, layer) => {
