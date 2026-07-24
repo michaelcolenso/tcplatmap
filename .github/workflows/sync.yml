@@ -27,6 +27,20 @@ jobs:
         with:
           name: sync-output
           path: data/*-sync*.json
+      - name: Build D1 seed
+        run: node scripts/build-d1-seed.js
+      - name: Load sales into D1
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: d1 execute tcplatmap --remote --file=data/seed/sales.sql
+      - name: Load auctions into D1
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: d1 execute tcplatmap --remote --file=data/seed/auctions.sql
 
   sync-parcels-weekly:
     if: github.event_name == 'workflow_dispatch' || github.event.schedule == '43 8 * * 0'
@@ -47,3 +61,11 @@ jobs:
         with:
           name: parcel-sync-output
           path: data/parcels-sync.geojson
+      - name: Build D1 seed
+        run: node scripts/build-d1-seed.js
+      - name: Load parcels into D1
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: d1 execute tcplatmap --remote --file=data/seed/parcels.sql
