@@ -3,7 +3,10 @@ const path = require("path");
 const { arcgisPages } = require("./lib/arcgis");
 require("dotenv").config();
 
-const sourceUrl = process.env.ARCGIS_PARCELS_URL;
+// County GIS terms confirmed 2026-07-24 (see DATA-SOURCES.md); layer
+// requires /query appended to the MapServer/0 layer root.
+const DEFAULT_PARCELS_URL = "https://gis.gtcountymi.gov/arcgis/rest/services/Public_Services/Tax_Parcel_Public/MapServer/0/query";
+const sourceUrl = process.env.ARCGIS_PARCELS_URL || DEFAULT_PARCELS_URL;
 const outputPath = path.resolve(process.env.PARCELS_SYNC_OUT || "data/parcels-sync.geojson");
 const pageSize = Number(process.env.ARCGIS_PAGE_SIZE) || 1000;
 
@@ -42,12 +45,27 @@ function esriGeometryToGeoJSON(geometry) {
   return null;
 }
 
+function ownerName(a) {
+  const first = cleanValue(a.OWNERNME1 ?? a.ownername1 ?? a.OWNER);
+  const second = cleanValue(a.OWNERNME2 ?? a.ownername2);
+  return [first, second].filter(Boolean).join(" & ") || null;
+}
+
+function cleanValue(value) {
+  if (value == null) return null;
+  const text = String(value).trim();
+  return text ? text : null;
+}
+
+// Field names verified 2026-07-24 against the live Tax_Parcel_Public/MapServer/0
+// service (see DATA-SOURCES.md); the county's fieldAliases differ from what
+// earlier field-name guesses in this function expected.
 function normalize(feature) {
   const a = feature.attributes || {};
   const parcelId = canonicalParcelId(a);
-  const address = a.propstreetcombined || a.SITE_ADDRESS || a.address || null;
+  const address = cleanValue(a.SITEADDRESS ?? a.propstreetcombined ?? a.SITE_ADDRESS ?? a.address);
   const streetName = streetFromAddress(address);
-  const platName = a.platname || a.PLAT_NAME || a.subdivision || null;
+  const platName = cleanValue(a.CNVYNAME ?? a.platname ?? a.PLAT_NAME ?? a.subdivision);
   return {
     type: "Feature",
     geometry: esriGeometryToGeoJSON(feature.geometry),
@@ -55,9 +73,9 @@ function normalize(feature) {
       parcel_id: parcelId,
       slug: parcelSlug(parcelId, address),
       address,
-      acreage: Number(a.land_netAcres ?? a.ACRES ?? a.acreage ?? 0) || null,
-      assessed_value: Number(a.adjass_3 ?? a.ASSESSED ?? a.assessed_value ?? 0) || null,
-      owner_name: a.ownername1 || a.OWNER || null,
+      acreage: Number(a.ASSACRES ?? a.land_netAcres ?? a.ACRES ?? a.acreage ?? 0) || null,
+      assessed_value: Number(a.CNTASSDVAL ?? a.adjass_3 ?? a.ASSESSED ?? a.assessed_value ?? 0) || null,
+      owner_name: ownerName(a),
       suppress_owner: true,
       street_name: streetName,
       street_slug: streetName ? slugify(streetName) : null,
