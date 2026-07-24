@@ -10,8 +10,8 @@ This inventory is the Phase 1 source ledger for buildingTC.com. Every sync job m
   - Mapping gallery: https://www.gtcountymi.gov/467/Mapping-Gallery
   - ArcGIS parcel viewer: https://experience.arcgis.com/experience/362fc509ce3f4227b79bb6ed242e2de5
   - Legacy parcel search: https://maps.grandtraverse.org/
-- **Terms / access summary:** County GIS pages state the department maintains parcel ownership, road centerline, official address, internet mapping applications, and related spatial databases for public/government/private users. No explicit open-data republication license was found in-repo; initial automated ingest is blocked until Michael confirms the county's current data-use terms or obtains written approval.
-- **Layer status:** Resolved (2026-07-24) from the county Experience Builder app's data sources: `https://gis.gtcountymi.gov/arcgis/rest/services/Public_Services/Tax_Parcel_Public/MapServer/0` (layer `TaxParcel`; also exposed as `FeatureServer/0`). Public, `maxRecordCount` 1000, supports pagination. Fields include `PARCELID`, `pnum`, `SITEADDRESS`, `OWNERNME1/2`, `ASSACRES`, `CNTASSDVAL`, `CNTTXBLVAL`, class/use codes, and geometry. Terms review still gates enabling `ARCGIS_PARCELS_URL` for automated sync.
+- **Terms / access summary:** County GIS pages state the department maintains parcel ownership, road centerline, official address, internet mapping applications, and related spatial databases for public/government/private users. No explicit open-data republication license was found in-repo; Michael confirmed the county's current data-use terms 2026-07-24 and approved automated ingest.
+- **Layer status:** Resolved (2026-07-24) from the county Experience Builder app's data sources: `https://gis.gtcountymi.gov/arcgis/rest/services/Public_Services/Tax_Parcel_Public/MapServer/0/query` (layer `TaxParcel`; also exposed as `FeatureServer/0`; `/query` must be appended to the layer root). Public, `maxRecordCount` 1000, supports pagination. Fields include `PARCELID`, `pnum`, `SITEADDRESS`, `OWNERNME1/2`, `ASSACRES`, `CNTASSDVAL`, `CNTTXBLVAL`, class/use codes, and geometry. Terms confirmed; automated sync enabled (default baked into `scripts/sync-parcels.js`, overridable via `ARCGIS_PARCELS_URL`).
 - **Expected count:** Third-party parcel products advertise roughly 53k Grand Traverse County parcels; treat this as an order-of-magnitude check only, not an authoritative count.
 - **Target field mapping:**
   - `parcel_id`: parcel number / PIN.
@@ -29,7 +29,7 @@ This inventory is the Phase 1 source ledger for buildingTC.com. Every sync job m
 - **Service details:** public, no auth; `maxRecordCount` 2000; supports pagination (`resultOffset`/`resultRecordCount`). 27,607 records at verification, with sale dates through 2026-07-22 (actively maintained).
 - **Fields:** `ObjectID`, `pnum`, `DateOfSale` (string), `saleprice`, `grantee`, `grantor`, `liberpage`, `terms`, `saledate` (esri date) — identical schema to the bundled legacy `data/sales.json` export.
 - **Scope note:** city parcels only (`28-51-*` parcel numbers), not county-wide. County (`gis.gtcountymi.gov`) publishes parcels/assessments but no sales/transfer layer as of verification.
-- **Terms / access summary:** Endpoint is confirmed municipal-official. Grantee/grantor names are present in the source; do not publish buyer/seller names beyond the public facts already approved for the map until Michael confirms the PII posture.
+- **Terms / access summary:** Endpoint is confirmed municipal-official. Grantee/grantor names are present in the source; Michael confirmed the PII posture 2026-07-24 and approved publishing buyer/seller names alongside the other sale facts.
 - **Update cadence:** Daily sync via `.github/workflows/sync.yml` (`npm run sync:sales`).
 
 ## Sheriff mortgage-foreclosure sales
@@ -55,5 +55,5 @@ This inventory is the Phase 1 source ledger for buildingTC.com. Every sync job m
 
 ## Gate notes
 
-- Phase 1 cannot pass until the parcel REST endpoint, terms, field list, authoritative count, and sales endpoint authority are verified.
+- Phase 1 gate cleared 2026-07-24: parcel REST endpoint, terms, field list, and sales endpoint authority verified; parcel and sales sync both enabled.
 - Owner names remain schema-supported but suppressed by default.

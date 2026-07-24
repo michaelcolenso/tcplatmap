@@ -22,3 +22,7 @@ Thumbs.db
 
 # Generated runtime data
 data/sales.json
+data/checkpoints/
+data/*-sync.json
+data/*-sync.geojson
+data/seed/
