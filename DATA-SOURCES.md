@@ -40,7 +40,8 @@ This inventory is the Phase 1 source ledger for buildingTC.com. Every sync job m
   - Sales/adjournments: https://www.gtcountymi.gov/2246/Foreclosure-SalesAdjournments
   - FAQ: https://www.gtcountymi.gov/1808/Foreclosure-Sale-FAQs
 - **Terms / access summary:** Public county pages list sale schedules and downloadable sale/adjournment summaries. The site footer points to county copyright/legal terms; parser should store only public sale facts and source URLs.
-- **Format / cadence:** HTML page with links to dated summaries; current page text says weekly adjournments/sales and links to summary documents. Phase 4 parser must handle linked documents (likely PDF or document attachments) after source format inspection.
+- **Format / cadence:** HTML page with links to dated PDF summaries; sales are held the 1st and 3rd Wednesday of each month (bi-weekly, not weekly), roughly two new PDFs/month.
+- **Structured-parse status (investigated 2026-07-24):** Not parsed. These PDFs have a genuinely broken font-mapping on text extraction — figures and names extract garbled and *inconsistently within the same document* (e.g. `7/15/26` → `7 115126`, `$152,732.00` → `$1s2,732.00`), so a static character-remap won't fix it. They also never contain a case number or parcel ID, only borrower/lender names and (for sales, not adjournments) a street address. Reliable extraction would need an LLM text-repair pass per PDF plus address-to-parcel matching with manual review — not worth it at ~2 documents/month. `sync-auctions.js` keeps these as source-link stubs (`status: "source_found"`, no parsed fields) rather than faking structured data.
 
 ## Tax-foreclosure / public land auction
 
@@ -51,7 +52,8 @@ This inventory is the Phase 1 source ledger for buildingTC.com. Every sync job m
   - Timeline: https://www.gtcountymi.gov/2434/Property-Tax-Foreclosure-Timeline
   - Auction catalog: https://www.tax-sale.info/auctions
 - **Terms / access summary:** County pages route public tax-foreclosure auction browsing to tax-sale.info. Do not scrape account-gated or authenticated pages; ingest only public catalog/listing pages and preserve source URLs.
-- **Format / cadence:** Public HTML catalog/listings, with annual auction windows. Daily sync can check catalog availability and changed lots.
+- **Format / cadence:** Public HTML catalog/listings, with annual auction windows.
+- **Structured-parse status (resolved 2026-07-24):** Parsed. Grand Traverse County's catalog id is `2852` (`https://www.tax-sale.info/listings/catalog/2852`); `https://www.tax-sale.info/catalog/getCsv/id/2852` returns a clean, unauthenticated CSV export with `Parcel Id`, `Address`, `Minimum Bid`, and legal description per lot — no login, no JS rendering. The catalog page has a machine-readable `<time datetime="...">` element for the auction date. `Parcel Id` in this feed omits the county's `28-` prefix (e.g. `02-310-058-00`); `sync-auctions.js` normalizes it the same way `sync-parcels.js` does. Verified all 7 lots in the current catalog match real parcels in D1 by address. `sync-auctions.js` fetches both and writes structured `type: "tax"` rows.
 
 ## Gate notes
 
