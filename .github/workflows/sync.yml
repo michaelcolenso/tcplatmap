@@ -69,3 +69,11 @@ jobs:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           command: d1 execute tcplatmap --remote --file=data/seed/parcels.sql
+      - name: Build R2 parcel geometry
+        run: node scripts/build-r2-geometry.js
+      - name: Upload parcel geometry to R2
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: r2 object put tcplatmap-geometry/county-simplified.geojson --file=data/seed/county-simplified.geojson --remote --content-type=application/geo+json
