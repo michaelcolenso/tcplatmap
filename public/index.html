@@ -2,7 +2,11 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#0a0e12" />
     <title>Traverse City Plat Map</title>
 
     <link rel="stylesheet" href="/css/app.css" />
@@ -10,25 +14,88 @@
   <body>
     <header class="topbar">
       <div class="brand">TC | MI</div>
-      <nav class="legend" aria-label="Legend">
-        <span class="legend-item"><span class="dot residential"></span>Residential</span>
-        <span class="legend-item"><span class="dot commercial"></span>Commercial</span>
-        <span class="legend-item"><span class="dot city"></span>Public</span>
-        <span class="legend-item"><span class="dot other"></span>Other</span>
-        <span class="legend-item"><span class="dot religious"></span>Churches</span>
-        <span class="legend-item"><span class="dot vacant"></span>Vacant</span>
-      </nav>
+
+      <form class="search" role="search" autocomplete="off">
+        <label class="visually-hidden" for="search">Search address or parcel</label>
+        <input
+          id="search"
+          type="search"
+          placeholder="Search address or parcel"
+          role="combobox"
+          aria-expanded="false"
+          aria-controls="searchResults"
+          aria-autocomplete="list"
+        />
+        <button type="button" id="searchClear" class="search-clear" hidden aria-label="Clear search">
+          &times;
+        </button>
+      </form>
+
+      <button
+        type="button"
+        id="legendToggle"
+        class="legend-toggle"
+        aria-expanded="false"
+        aria-controls="legendPanel"
+      >
+        Legend
+      </button>
     </header>
+
+    <ul id="searchResults" class="search-results" role="listbox" aria-label="Search results" hidden></ul>
+
+    <section id="legendPanel" class="legend-panel" aria-label="Legend and filters" hidden>
+      <p class="legend-hint">Tap a category to show or hide those parcels.</p>
+      <div class="legend">
+        <button type="button" class="legend-item" data-class="residential" aria-pressed="true">
+          <span class="dot residential"></span>Residential
+        </button>
+        <button type="button" class="legend-item" data-class="commercial" aria-pressed="true">
+          <span class="dot commercial"></span>Commercial
+        </button>
+        <button type="button" class="legend-item" data-class="city" aria-pressed="true">
+          <span class="dot city"></span>Public
+        </button>
+        <button type="button" class="legend-item" data-class="other" aria-pressed="true">
+          <span class="dot other"></span>Other
+        </button>
+        <button type="button" class="legend-item" data-class="religious" aria-pressed="true">
+          <span class="dot religious"></span>Churches
+        </button>
+        <button type="button" class="legend-item" data-class="vacant" aria-pressed="true">
+          <span class="dot vacant"></span>Vacant
+        </button>
+      </div>
+    </section>
 
     <div id="map" aria-label="Map"></div>
 
-    <div class="overlay-stack" aria-label="Info Panel">
-      <section class="card" id="introCard">
-        <h2 class="intro" id="intro">Awesome. You're here. Let's get started.</h2>
-        <p class="lead">Click on a parcel to see more information about the property.</p>
-      </section>
+    <div id="status" class="status" role="status" aria-live="polite">
+      <span class="spinner" aria-hidden="true"></span>
+      <span id="statusText">Loading parcels…</span>
+      <button type="button" id="statusRetry" class="status-retry" hidden>Retry</button>
+    </div>
 
-      <section class="card" id="propertyCard" hidden>
+    <div id="hint" class="hint" hidden>
+      <span>Tap a parcel to see its details.</span>
+      <button type="button" id="hintDismiss" aria-label="Dismiss">&times;</button>
+    </div>
+
+    <section
+      id="sheet"
+      class="sheet"
+      aria-label="Parcel details"
+      aria-hidden="true"
+      hidden
+    >
+      <div class="sheet-grip" id="sheetGrip" role="button" tabindex="0" aria-label="Resize panel">
+        <span class="sheet-grip-bar"></span>
+      </div>
+      <button type="button" id="sheetClose" class="sheet-close" aria-label="Close parcel details">
+        &times;
+      </button>
+
+      <div class="sheet-body" id="sheetBody">
         <div id="property"></div>
         <p id="saleshistory" class="lead"></p>
         <table id="saledata" aria-label="Sales History">
@@ -43,8 +110,8 @@
           </thead>
           <tbody id="tbody"></tbody>
         </table>
-      </section>
-    </div>
+      </div>
+    </section>
 
     <script src="/js/leaflet/dist/leaflet.js"></script>
     <script src="/js/app.js"></script>
