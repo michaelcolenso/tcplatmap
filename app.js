@@ -84,6 +84,20 @@ app.get("/api/sales/:pin", (req, res) => {
   return res.json({ pnum, records: salesIndex.get(pnum) ?? [] });
 });
 
+// The Worker serves this from R2; locally, fall back to the bundled extract so
+// the map renders under `npm run dev` the same way it does in production.
+const LOCAL_GEOJSON_PATH =
+  process.env.GEOJSON_PATH || path.join(__dirname, "public", "js", "tcgeo.json");
+
+app.get("/api/geojson", (req, res) => {
+  if (!fs.existsSync(LOCAL_GEOJSON_PATH)) {
+    return res.status(404).json({ error: "geojson_not_loaded" });
+  }
+  res.type("application/geo+json");
+  res.set("cache-control", "public, max-age=3600");
+  return res.sendFile(LOCAL_GEOJSON_PATH);
+});
+
 app.use(express.static(path.join(__dirname, "public"), { maxAge: 0 }));
 
 app.get("/", (req, res) => {
