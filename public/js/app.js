@@ -347,22 +347,57 @@
     return [0.1, 0.4, 0.6, 0.9, 1][idx];
   }
 
-  const CLASS_COLORS = {
-    residential: "#377eb8",
-    commercial: "#e41a1c",
-    religious: "#e9d558",
-    city: "#4daf4a",
-    vacant: "#434d53",
-    other: "#9aa3ad",
-  };
+  /*
+   * Two vocabularies reach this code. The county feed behind /api/geojson uses
+   * plain names ("Residential", "Agricultural"); the older bundled extract uses
+   * Michigan assessing class codes ("401 RESIDENTIAL IMPROVED", "703 CITY
+   * COUNTY EXMPT"), where the leading digit is the class. Match the code first
+   * because it is unambiguous, then fall back to keywords.
+   *
+   * The previous list had Public, Churches and Vacant categories that no
+   * parcel in the live feed can match, so three of the six filters did nothing.
+   */
+  const CLASS_DEFS = [
+    { key: "agricultural", code: "1", color: "#4daf4a", words: ["AGRICULT"] },
+    { key: "commercial", code: "2", color: "#e41a1c", words: ["COMMERCIAL"] },
+    { key: "industrial", code: "3", color: "#984ea3", words: ["INDUSTRIAL"] },
+    { key: "residential", code: "4", color: "#377eb8", words: ["RESIDENTIAL"] },
+    {
+      key: "exempt",
+      code: "7",
+      color: "#ff7f00",
+      words: [
+        "EXEMPT",
+        "EXMPT",
+        "RELIGIOUS",
+        "CHURCH",
+        "SCHOOL",
+        "CITY",
+        "COUNTY",
+        "NONPROFIT",
+        "FEE IN LIEU",
+      ],
+    },
+  ];
+
+  const CLASS_COLORS = Object.fromEntries(
+    CLASS_DEFS.map((d) => [d.key, d.color]).concat([["other", "#9aa3ad"]])
+  );
 
   function classKey(props) {
-    const desc = String(props?.classdesc ?? "").toUpperCase();
-    if (desc.includes("RESIDENTIAL")) return "residential";
-    if (desc.includes("COMMERCIAL")) return "commercial";
-    if (desc.includes("RELIGIOUS") || desc.includes("CHURCH")) return "religious";
-    if (desc.includes("CITY") || desc.includes("PUBLIC")) return "city";
-    if (desc.includes("VACANT")) return "vacant";
+    const raw = String(props?.classdesc ?? "").trim();
+    if (!raw) return "other";
+
+    const code = /^(\d)\d{2}\b/.exec(raw);
+    if (code) {
+      const def = CLASS_DEFS.find((d) => d.code === code[1]);
+      return def ? def.key : "other";
+    }
+
+    const upper = raw.toUpperCase();
+    for (const def of CLASS_DEFS) {
+      if (def.words.some((w) => upper.includes(w))) return def.key;
+    }
     return "other";
   }
 
@@ -572,6 +607,25 @@
     applyFilters();
   });
 
+  /*
+   * Hide categories the dataset cannot produce. Which classes exist depends on
+   * the county export in use, and hard-coding them is what previously left
+   * Public, Churches and Vacant in the legend filtering nothing at all.
+   */
+  function applyLegendVocabulary(classdescValues) {
+    if (!Array.isArray(classdescValues) || !classdescValues.length) return;
+    const present = new Set(classdescValues.map((value) => classKey({ classdesc: value })));
+    // Parcels with no class at all fall in "other", and the manifest only
+    // lists non-empty values, so keep that bucket whenever anything is unclassed.
+    present.add("other");
+
+    for (const button of elLegendPanel.querySelectorAll(".legend-item")) {
+      const usable = present.has(button.dataset.class);
+      button.hidden = !usable;
+      if (!usable) hiddenClasses.delete(button.dataset.class);
+    }
+  }
+
   elLegendToggle.addEventListener("click", () => {
     const open = elLegendToggle.getAttribute("aria-expanded") === "true";
     elLegendToggle.setAttribute("aria-expanded", String(!open));
@@ -582,6 +636,60 @@
 
   let activeResult = -1;
   let currentResults = [];
+
+  /*
+   * With viewport tiling, only the parcels on screen are loaded, so search
+   * cannot work off the rendered features alone. A compact index of every
+   * parcel (id, address, centroid) is fetched once, on first interaction with
+   * the field, rather than up front — it is dead weight for anyone who never
+   * searches. Where it is unavailable, search degrades to whatever is loaded.
+   */
+  let searchIndex = null;
+  let searchIndexState = "idle"; // idle | loading | ready | unavailable
+
+  async function ensureSearchIndex() {
+    if (searchIndexState !== "idle") return;
+    searchIndexState = "loading";
+    try {
+      const response = await fetch("/api/search-index");
+      if (!response.ok) throw new Error(`search index returned ${response.status}`);
+      const data = await response.json();
+      if (!Array.isArray(data?.parcels)) throw new Error("malformed search index");
+      searchIndex = data;
+      searchIndexState = "ready";
+      if (elSearch.value.trim().length >= 2) renderSearchResults(elSearch.value);
+    } catch (err) {
+      console.info("Search index unavailable, searching loaded parcels only:", err.message);
+      searchIndexState = "unavailable";
+    }
+  }
+
+  function searchTheIndex(q) {
+    const prefix = searchIndex.idPrefix ?? "";
+    const out = [];
+    for (const row of searchIndex.parcels) {
+      const [id, address, lat, lng] = row;
+      if (!`${address} ${id}`.toLowerCase().includes(q)) continue;
+      out.push({
+        label: address,
+        pin: `${prefix}${id}`,
+        latlng: [lat, lng],
+      });
+      if (out.length >= MAX_RESULTS) break;
+    }
+    return out;
+  }
+
+  function searchLoadedRecords(q) {
+    const out = [];
+    for (const rec of records) {
+      if (hiddenClasses.has(rec.klass)) continue;
+      if (!rec.haystack.includes(q)) continue;
+      out.push({ label: rec.label, pin: rec.pin, rec });
+      if (out.length >= MAX_RESULTS) break;
+    }
+    return out;
+  }
 
   function renderSearchResults(query) {
     const q = String(query ?? "").trim().toLowerCase();
@@ -594,23 +702,21 @@
       return;
     }
 
-    currentResults = [];
-    for (const rec of records) {
-      if (hiddenClasses.has(rec.klass)) continue;
-      if (!rec.haystack.includes(q)) continue;
-      currentResults.push(rec);
-      if (currentResults.length >= MAX_RESULTS) break;
-    }
+    currentResults =
+      searchIndexState === "ready" ? searchTheIndex(q) : searchLoadedRecords(q);
 
     if (!currentResults.length) {
-      elSearchResults.innerHTML = '<li class="result-empty">No matching parcels.</li>';
+      elSearchResults.innerHTML =
+        searchIndexState === "loading"
+          ? '<li class="result-empty">Searching…</li>'
+          : '<li class="result-empty">No matching parcels.</li>';
     } else {
       elSearchResults.innerHTML = currentResults
         .map(
-          (rec, i) =>
+          (hit, i) =>
             `<li role="option" aria-selected="false"><button type="button" data-index="${i}">${escapeHtml(
-              rec.label || "Address unknown"
-            )}<span class="result-sub">${escapeHtml(rec.pin || "")}</span></button></li>`
+              hit.label || "Address unknown"
+            )}<span class="result-sub">${escapeHtml(hit.pin || "")}</span></button></li>`
         )
         .join("");
     }
@@ -637,19 +743,52 @@
     });
   }
 
-  function chooseResult(index) {
-    const rec = currentResults[index];
-    if (!rec) return;
-    elSearch.value = rec.label || rec.pin;
+  function findRecordByPin(pin) {
+    const wanted = normalizePin(pin);
+    return records.find((rec) => normalizePin(rec.pin) === wanted) ?? null;
+  }
+
+  function waitForRecord(pin, timeoutMs = 8000) {
+    const deadline = Date.now() + timeoutMs;
+    return new Promise((resolve) => {
+      const poll = () => {
+        const rec = findRecordByPin(pin);
+        if (rec) return resolve(rec);
+        if (Date.now() > deadline) return resolve(null);
+        setTimeout(poll, 150);
+      };
+      poll();
+    });
+  }
+
+  async function chooseResult(index) {
+    const hit = currentResults[index];
+    if (!hit) return;
+    elSearch.value = hit.label || hit.pin;
     elSearchClear.hidden = false;
     closeSearchResults();
     elSearch.blur();
-    selectRecord(rec, { reveal: true });
+
+    if (hit.rec) {
+      selectRecord(hit.rec, { reveal: true });
+      return;
+    }
+
+    // An index hit is not loaded yet: move there, wait for the tile covering
+    // it to arrive, then select the parcel. Polling rather than awaiting one
+    // refresh, because the map's own moveend kicks off a concurrent load and
+    // whichever call claims the tile is the one that finishes it.
+    map.setView(hit.latlng, Math.max(map.getZoom(), 18), { animate: false });
+    refreshTiles();
+    const rec = await waitForRecord(hit.pin);
+    if (rec) selectRecord(rec, { reveal: true });
   }
 
   let searchTimer = null;
+  elSearch.addEventListener("focus", ensureSearchIndex, { once: true });
   elSearch.addEventListener("input", () => {
     elSearchClear.hidden = !elSearch.value;
+    ensureSearchIndex();
     clearTimeout(searchTimer);
     searchTimer = setTimeout(() => renderSearchResults(elSearch.value), 120);
   });
@@ -691,47 +830,170 @@
 
   const geoJsonFactory = L.geoJSON || L.geoJson;
 
-  function loadGeometry() {
-    if (typeof geoJsonFactory !== "function") {
-      showStatus("Map library failed to load.", { error: true });
+  /*
+   * Loading strategy
+   * ----------------
+   * The county is ~56k parcels / 3.6 MB gzipped as one file, which every
+   * visitor used to download in full before the map became usable. Instead the
+   * geometry is cut into z14 tiles and only the ones the viewport covers are
+   * fetched (median 27 KB each).
+   *
+   * If the tile manifest is missing — a deployment whose R2 bucket has not had
+   * tiles uploaded yet — this falls back to the single whole-county file, so
+   * the map still works, just slowly.
+   */
+  const TILE_ZOOM = 14;
+  /* Below this the viewport spans too many tiles to be worth loading. */
+  const MIN_PARCEL_ZOOM = 14;
+  const TILE_CONCURRENCY = 6;
+
+  let loadMode = null; // "tiles" | "whole"
+  let availableTiles = null; // Set of "x/y" present in the manifest
+  const tileState = new Map(); // "x/y" -> "loading" | "loaded" | "error"
+  const seenParcelIds = new Set();
+
+  function lonToTileX(lon, z) {
+    return Math.floor(((lon + 180) / 360) * 2 ** z);
+  }
+
+  function latToTileY(lat, z) {
+    const rad = (lat * Math.PI) / 180;
+    const y = (1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2;
+    return Math.floor(y * 2 ** z);
+  }
+
+  function tileToBounds(x, y, z) {
+    const lng = (tx) => (tx / 2 ** z) * 360 - 180;
+    const lat = (ty) => {
+      const n = Math.PI - (2 * Math.PI * ty) / 2 ** z;
+      return (180 / Math.PI) * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
+    };
+    return L.latLngBounds([lat(y + 1), lng(x)], [lat(y), lng(x + 1)]);
+  }
+
+  function ensureLayer() {
+    if (!parcelsLayer) {
+      parcelsLayer = geoJsonFactory([], {
+        style: (feature) => ({
+          color: "rgba(255,255,255,1)",
+          weight: 0.5,
+          fillColor: CLASS_COLORS[classKey(feature?.properties ?? {})],
+          fillOpacity: quantizeOpacity(
+            feature?.properties?.adjass_3 ?? feature?.properties?.assessed_value
+          ),
+        }),
+        onEachFeature: attachFeature,
+      }).addTo(map);
+    }
+    return parcelsLayer;
+  }
+
+  /** Add features, skipping parcels already present from a neighbouring tile. */
+  function addFeatures(features) {
+    const fresh = [];
+    for (const feature of features ?? []) {
+      const props = feature?.properties ?? {};
+      const id = String(props.parcel_id ?? props.PIN ?? "").trim();
+      if (id) {
+        if (seenParcelIds.has(id)) continue;
+        seenParcelIds.add(id);
+      }
+      fresh.push(feature);
+    }
+    if (fresh.length) ensureLayer().addData({ type: "FeatureCollection", features: fresh });
+    return fresh.length;
+  }
+
+  function viewportTileKeys() {
+    const bounds = map.getBounds();
+    const x0 = lonToTileX(bounds.getWest(), TILE_ZOOM);
+    const x1 = lonToTileX(bounds.getEast(), TILE_ZOOM);
+    const y0 = latToTileY(bounds.getNorth(), TILE_ZOOM);
+    const y1 = latToTileY(bounds.getSouth(), TILE_ZOOM);
+
+    const keys = [];
+    for (let x = Math.min(x0, x1); x <= Math.max(x0, x1); x++) {
+      for (let y = Math.min(y0, y1); y <= Math.max(y0, y1); y++) {
+        const key = `${x}/${y}`;
+        if (availableTiles && !availableTiles.has(key)) continue;
+        keys.push(key);
+      }
+    }
+    return keys;
+  }
+
+  async function loadTile(key) {
+    tileState.set(key, "loading");
+    try {
+      const response = await fetch(`/api/tiles/${TILE_ZOOM}/${key}`);
+      if (!response.ok) throw new Error(`tile ${key} returned ${response.status}`);
+      const geojson = await response.json();
+      addFeatures(geojson?.features);
+      tileState.set(key, "loaded");
+    } catch (err) {
+      console.error(err);
+      tileState.set(key, "error");
+      throw err;
+    }
+  }
+
+  let refreshToken = 0;
+
+  async function refreshTiles() {
+    if (loadMode !== "tiles") return;
+
+    if (map.getZoom() < MIN_PARCEL_ZOOM) {
+      showStatus("Zoom in to load parcels");
       return;
     }
 
+    const pending = viewportTileKeys().filter((k) => {
+      const state = tileState.get(k);
+      return state !== "loading" && state !== "loaded";
+    });
+    if (!pending.length) {
+      hideStatus();
+      return;
+    }
+
+    const token = ++refreshToken;
     showStatus("Loading parcels…");
 
-    // The county extract is large and immutable between syncs, so let the HTTP
-    // cache do its job — the old cache:"no-store" forced a full refetch of a
-    // multi-megabyte payload on every single visit.
-    fetch("/api/geojson")
+    const queue = [...pending];
+    let failed = 0;
+    const workers = Array.from({ length: Math.min(TILE_CONCURRENCY, queue.length) }, async () => {
+      while (queue.length) {
+        const key = queue.shift();
+        try {
+          await loadTile(key);
+        } catch {
+          failed += 1;
+        }
+      }
+    });
+    await Promise.all(workers);
+
+    if (token !== refreshToken) return; // a later refresh is in charge of the UI
+    if (failed && failed === pending.length) {
+      showStatus("Couldn’t load parcels.", { error: true, retry: true });
+    } else {
+      hideStatus();
+      maybeShowHint();
+    }
+  }
+
+  function loadWholeCounty() {
+    showStatus("Loading parcels…");
+    // Immutable between syncs, so let the HTTP cache do its job — the old
+    // cache:"no-store" forced a full refetch on every single visit.
+    return fetch("/api/geojson")
       .then((r) => {
         if (!r.ok) throw new Error(`Failed to load parcel geometry: ${r.status}`);
         return r.json();
       })
       .then((geojson) => {
-        parcelsLayer = geoJsonFactory(geojson, {
-          style: (feature) => ({
-            color: "rgba(255,255,255,1)",
-            weight: 0.5,
-            fillColor: CLASS_COLORS[classKey(feature?.properties ?? {})],
-            fillOpacity: quantizeOpacity(
-              feature?.properties?.adjass_3 ?? feature?.properties?.assessed_value
-            ),
-          }),
-          onEachFeature: attachFeature,
-        }).addTo(map);
-
-        if (parcelsLayer?.getBounds) {
-          const bounds = parcelsLayer.getBounds();
-          if (bounds?.isValid()) {
-            // Keep panning constrained to the data, but stay at the downtown
-            // view rather than fitting the whole county into a phone screen —
-            // fitBounds left every parcel about two pixels wide.
-            const padded = bounds.pad(0.15);
-            map.setMaxBounds(padded);
-            if (!padded.contains(DOWNTOWN)) map.fitBounds(bounds, { maxZoom: 16 });
-          }
-        }
-
+        addFeatures(geojson?.features);
+        constrainToData(parcelsLayer?.getBounds?.());
         hideStatus();
         maybeShowHint();
       })
@@ -741,7 +1003,65 @@
       });
   }
 
-  elStatusRetry.addEventListener("click", loadGeometry);
+  function constrainToData(bounds) {
+    if (!bounds?.isValid?.()) return;
+    const padded = bounds.pad(0.15);
+    map.setMaxBounds(padded);
+    if (!padded.contains(DOWNTOWN)) map.fitBounds(bounds, { maxZoom: 16 });
+  }
+
+  function boundsFromManifest(keys) {
+    let bounds = null;
+    for (const key of keys) {
+      const [x, y] = key.split("/").map(Number);
+      if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+      const b = tileToBounds(x, y, TILE_ZOOM);
+      bounds = bounds ? bounds.extend(b) : L.latLngBounds(b.getSouthWest(), b.getNorthEast());
+    }
+    return bounds;
+  }
+
+  async function loadGeometry() {
+    if (typeof geoJsonFactory !== "function") {
+      showStatus("Map library failed to load.", { error: true });
+      return;
+    }
+
+    if (loadMode === null) {
+      showStatus("Loading parcels…");
+      try {
+        const response = await fetch("/api/tiles/manifest");
+        if (!response.ok) throw new Error(`manifest returned ${response.status}`);
+        const manifest = await response.json();
+        const keys = Array.isArray(manifest?.tiles) ? manifest.tiles : [];
+        if (!keys.length) throw new Error("manifest listed no tiles");
+        availableTiles = new Set(keys);
+        loadMode = "tiles";
+        constrainToData(boundsFromManifest(keys));
+        applyLegendVocabulary(manifest?.classes);
+      } catch (err) {
+        // Not an error worth surfacing: an older deployment simply has no
+        // tiles in R2 yet, and the whole-county file still works.
+        console.info("Parcel tiles unavailable, using whole-county file:", err.message);
+        loadMode = "whole";
+      }
+    }
+
+    if (loadMode === "tiles") await refreshTiles();
+    else await loadWholeCounty();
+  }
+
+  map.on("moveend zoomend", () => {
+    refreshTiles();
+  });
+
+  elStatusRetry.addEventListener("click", () => {
+    for (const [key, state] of tileState) {
+      if (state === "error") tileState.delete(key);
+    }
+    loadGeometry();
+  });
+
   loadGeometry();
 
   // Debug handle — handy from the console and from the mobile UX test script.

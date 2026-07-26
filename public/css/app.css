@@ -529,20 +529,21 @@ body {
   outline-offset: 1px;
 }
 
+/* Keep in step with CLASS_DEFS in public/js/app.js. */
 .dot.residential {
   background: #377eb8;
 }
 .dot.commercial {
   background: #e41a1c;
 }
-.dot.religious {
-  background: #e9d558;
-}
-.dot.city {
+.dot.agricultural {
   background: #4daf4a;
 }
-.dot.vacant {
-  background: #434d53;
+.dot.industrial {
+  background: #984ea3;
+}
+.dot.exempt {
+  background: #ff7f00;
 }
 .dot.other {
   background: #9aa3ad;
