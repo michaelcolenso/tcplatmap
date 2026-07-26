@@ -16,7 +16,8 @@
     "sync:auctions": "node scripts/sync-auctions.js",
     "worker:dev": "wrangler dev",
     "worker:deploy": "wrangler deploy",
-    "db:migrate": "wrangler d1 migrations apply tcplatmap --remote"
+    "db:migrate": "wrangler d1 migrations apply tcplatmap --remote",
+    "data:build:tiles": "node scripts/build-geometry-tiles.js"
   },
   "repository": {
     "type": "git",

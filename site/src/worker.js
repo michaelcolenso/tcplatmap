@@ -78,6 +78,50 @@ app.get("/api/geojson", async (c) => {
   });
 });
 
+/*
+ * Viewport tiles. The client fetches the manifest first: if it is missing it
+ * falls back to /api/geojson, so uploading tiles to R2 is what switches the
+ * map over — no coordinated deploy needed.
+ * Build them with: node scripts/build-geometry-tiles.js
+ */
+app.get("/api/tiles/manifest", async (c) => {
+  if (!c.env.GEOMETRY) return c.json({ error: "r2_binding_unavailable" }, 503);
+  const obj = await c.env.GEOMETRY.get("tiles-manifest.json");
+  if (!obj) return c.json({ error: "tiles_not_loaded" }, 404);
+  return new Response(obj.body, {
+    headers: { "content-type": "application/json", "cache-control": "public, s-maxage=86400" },
+  });
+});
+
+app.get("/api/tiles/:z/:x/:y", async (c) => {
+  if (!c.env.GEOMETRY) return c.json({ error: "r2_binding_unavailable" }, 503);
+  const { z, x, y } = c.req.param();
+  if (![z, x, y].every((v) => /^\d{1,5}$/.test(v))) return c.json({ error: "bad_tile" }, 400);
+
+  const obj = await c.env.GEOMETRY.get(`tiles/${z}/${x}/${y}.geojson`);
+  // An absent tile is normal — most of the county's bounding box has no
+  // parcels — so answer with an empty collection rather than an error.
+  if (!obj) {
+    return c.json(
+      { type: "FeatureCollection", features: [] },
+      200,
+      { "cache-control": "public, s-maxage=86400" }
+    );
+  }
+  return new Response(obj.body, {
+    headers: { "content-type": "application/geo+json", "cache-control": "public, s-maxage=86400" },
+  });
+});
+
+app.get("/api/search-index", async (c) => {
+  if (!c.env.GEOMETRY) return c.json({ error: "r2_binding_unavailable" }, 503);
+  const obj = await c.env.GEOMETRY.get("search-index.json");
+  if (!obj) return c.json({ error: "search_index_not_loaded" }, 404);
+  return new Response(obj.body, {
+    headers: { "content-type": "application/json", "cache-control": "public, s-maxage=86400" },
+  });
+});
+
 app.post("/api/auction-alerts", async (c) => {
   const form = await c.req.formData();
   const email = String(form.get("email") || "").trim().toLowerCase();

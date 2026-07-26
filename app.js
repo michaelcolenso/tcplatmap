@@ -5,6 +5,8 @@ const compression = require("compression");
 const express = require("express");
 const morgan = require("morgan");
 
+const { TILE_ZOOM, groupIntoTiles, buildSearchIndex } = require("./scripts/lib/tiles");
+
 require("dotenv").config();
 
 const PORT = Number(process.env.PORT) || 8080;
@@ -96,6 +98,67 @@ app.get("/api/geojson", (req, res) => {
   res.type("application/geo+json");
   res.set("cache-control", "public, max-age=3600");
   return res.sendFile(LOCAL_GEOJSON_PATH);
+});
+
+/*
+ * Production serves pre-built tiles out of R2. Locally, slice the same extract
+ * in memory on first request so the viewport-tiling path is exercised in dev
+ * rather than only in production.
+ */
+let tileIndex = null;
+
+function buildTileIndex() {
+  if (tileIndex) return tileIndex;
+  if (!fs.existsSync(LOCAL_GEOJSON_PATH)) return null;
+
+  const started = Date.now();
+  const { features } = JSON.parse(fs.readFileSync(LOCAL_GEOJSON_PATH, "utf8"));
+  tileIndex = {
+    tiles: groupIntoTiles(features, TILE_ZOOM),
+    searchIndex: buildSearchIndex(features),
+    classes: [
+      ...new Set(
+        features.map((f) => String(f?.properties?.classdesc ?? "").trim()).filter(Boolean)
+      ),
+    ].sort(),
+  };
+  console.log(
+    `[tiles] indexed ${features.length} features into ${tileIndex.tiles.size} z${TILE_ZOOM} tiles in ${Date.now() - started}ms`
+  );
+  return tileIndex;
+}
+
+app.get("/api/tiles/manifest", (req, res) => {
+  const index = buildTileIndex();
+  if (!index) return res.status(404).json({ error: "tiles_not_loaded" });
+  res.set("cache-control", "public, max-age=3600");
+  return res.json({
+    zoom: TILE_ZOOM,
+    tiles: [...index.tiles.keys()].map((key) => key.split("/").slice(1).join("/")),
+    classes: index.classes,
+  });
+});
+
+app.get("/api/tiles/:z/:x/:y", (req, res) => {
+  const index = buildTileIndex();
+  if (!index) return res.status(404).json({ error: "tiles_not_loaded" });
+  const { z, x, y } = req.params;
+  if (![z, x, y].every((v) => /^\d{1,5}$/.test(v))) {
+    return res.status(400).json({ error: "bad_tile" });
+  }
+  res.type("application/geo+json");
+  res.set("cache-control", "public, max-age=3600");
+  return res.json({
+    type: "FeatureCollection",
+    features: index.tiles.get(`${z}/${x}/${y}`) ?? [],
+  });
+});
+
+app.get("/api/search-index", (req, res) => {
+  const index = buildTileIndex();
+  if (!index) return res.status(404).json({ error: "search_index_not_loaded" });
+  res.set("cache-control", "public, max-age=3600");
+  return res.json(index.searchIndex);
 });
 
 app.use(express.static(path.join(__dirname, "public"), { maxAge: 0 }));
