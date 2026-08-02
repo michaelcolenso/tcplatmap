@@ -6,7 +6,10 @@
     "node": ">=22"
   },
   "scripts": {
+    "assets:vendor": "node scripts/prepare-browser-assets.js",
+    "prestart": "npm run assets:vendor",
     "start": "node app.js",
+    "predev": "npm run assets:vendor",
     "dev": "nodemon app.js",
     "data:fetch:sales": "node scripts/fetch-sales.js",
     "data:convert:legacy-sales": "node scripts/convert-legacy-sales.js",
@@ -14,10 +17,16 @@
     "sync:sales": "node scripts/sync-sales.js",
     "sync:parcels": "node scripts/sync-parcels.js",
     "sync:auctions": "node scripts/sync-auctions.js",
+    "preworker:dev": "npm run assets:vendor",
     "worker:dev": "wrangler dev",
+    "preworker:deploy": "npm run assets:vendor",
     "worker:deploy": "wrangler deploy",
     "db:migrate": "wrangler d1 migrations apply tcplatmap --remote",
-    "data:build:tiles": "node scripts/build-geometry-tiles.js"
+    "data:build:tiles": "node scripts/build-geometry-tiles.js",
+    "data:build:pmtiles": "node scripts/build-map-data.js pmtiles",
+    "data:build:search": "node scripts/build-map-data.js search",
+    "data:validate:map": "node scripts/validate-map-data.js",
+    "data:upload:pmtiles": "bash scripts/upload-pmtiles.sh"
   },
   "repository": {
     "type": "git",
@@ -28,10 +37,13 @@
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
     "hono": "^4.12.31",
-    "morgan": "^1.10.0"
+    "maplibre-gl": "^6.1.0",
+    "morgan": "^1.10.0",
+    "pmtiles": "^4.4.1"
   },
   "devDependencies": {
     "nodemon": "^3.1.9",
+    "playwright": "^1.54.1",
     "wrangler": "^4.25.0"
   }
 }
