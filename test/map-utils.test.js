@@ -23,12 +23,22 @@ test("value bands use lower-inclusive ranges", async () => {
 test("URL state restores and serializes parcel and layer", async () => {
   const { readUrl, writeUrl } = await utils;
   const state = readUrl("https://example.test/map-v2/?view=land-use&parcel=51-746-001-00&recent=1");
-  assert.deepEqual(state, { view: "land-use", parcel: "28-51-746-001-00", recent: true });
-  assert.equal(writeUrl(state, "https://example.test/map-v2/").search, "?parcel=28-51-746-001-00&view=land-use&recent=1");
+  assert.deepEqual(state, { view: "land-use", parcel: "28-51-746-001-00" });
+  assert.equal(writeUrl(state, "https://example.test/map-v2/").search, "?parcel=28-51-746-001-00&view=land-use");
 });
 test("search ranks exact PIN and address before partial matches", async () => {
   const { rankSearch } = await utils;
   const rows = [{ pin: "28-1", address: "120 Huron Street" }, { pin: "28-2", address: "120 Huron" }];
   assert.equal(rankSearch(rows, "120 Huron")[0].pin, "28-2");
   assert.deepEqual(rankSearch([{ address: null, pin: null }], "x"), []);
+});
+test("sales are normalized to newest-first regardless of API order", async () => {
+  const { sortSalesNewest } = await utils;
+  const ascending = [
+    { sale_date: "2001-01-01", price: 1 },
+    { DateOfSale: "5/5/2020", price: 2 },
+    { saledate: Date.UTC(2024, 0, 1), price: 3 },
+  ];
+  assert.deepEqual(sortSalesNewest(ascending).map((row) => row.price), [3, 2, 1]);
+  assert.deepEqual(sortSalesNewest(ascending.toReversed()).map((row) => row.price), [3, 2, 1]);
 });

@@ -8,6 +8,11 @@ The 10.6 MiB GeoJSON source builds into a 3.1 MiB PMTiles archive. Browsers requ
 
 Selection and hover use `queryRenderedFeatures` and feature state; analytical changes use paint expressions rather than parcel loops. Search is independent of the viewport and capped at eight results. A request generation token prevents stale sales responses from changing a newer selection.
 
+The recent-sales overlay is intentionally not exposed in this validation
+build. The bundled assessor/sales extract is too old to support truthful
+12-month, three-year, or five-year periods. Add the control only after the
+PMTiles build is joined to a current sale date or recent-sale indicator.
+
 ## Performance notes
 
 * PMTiles: 3.1 MiB total archive; normal navigation uses byte ranges.

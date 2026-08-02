@@ -125,7 +125,9 @@ app.get("/api/search-index", async (c) => {
 app.get("/map-data/parcels.pmtiles", async (c) => {
   if (!c.env.GEOMETRY) return c.json({ error: "r2_binding_unavailable" }, 503);
   const object = await c.env.GEOMETRY.get("parcels.pmtiles", {
-    range: c.req.header("range"),
+    // R2 accepts a Headers object (or a parsed R2Range), not the raw Range
+    // header string. Passing the request headers also preserves suffix ranges.
+    range: c.req.raw.headers,
   });
   if (!object) return c.json({ error: "pmtiles_not_loaded" }, 404);
   const headers = new Headers({
