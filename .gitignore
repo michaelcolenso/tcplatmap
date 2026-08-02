@@ -26,3 +26,9 @@ data/checkpoints/
 data/*-sync.json
 data/*-sync.geojson
 data/seed/
+
+# Reproducible map build outputs and vendored browser bundles. PMTiles belongs
+# in R2, not Git; vendor assets are copied from pinned npm dependencies.
+data/dist/
+public/vendor/
+docs/screenshots/*.png

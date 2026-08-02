@@ -122,6 +122,39 @@ app.get("/api/search-index", async (c) => {
   });
 });
 
+app.get("/map-data/parcels.pmtiles", async (c) => {
+  if (!c.env.GEOMETRY) return c.json({ error: "r2_binding_unavailable" }, 503);
+  const object = await c.env.GEOMETRY.get("parcels.pmtiles", {
+    // R2 accepts a Headers object (or a parsed R2Range), not the raw Range
+    // header string. Passing the request headers also preserves suffix ranges.
+    range: c.req.raw.headers,
+  });
+  if (!object) return c.json({ error: "pmtiles_not_loaded" }, 404);
+  const headers = new Headers({
+    "accept-ranges": "bytes",
+    "cache-control": "public, max-age=86400, s-maxage=604800",
+    "content-type": "application/octet-stream",
+    etag: object.httpEtag,
+  });
+  object.writeHttpMetadata(headers);
+  if (object.range) {
+    const offset = object.range.offset;
+    const end = offset + object.range.length - 1;
+    headers.set("content-range", `bytes ${offset}-${end}/${object.size}`);
+    return new Response(object.body, { status: 206, headers });
+  }
+  return new Response(object.body, { headers });
+});
+
+app.get("/map-data/:name", async (c) => {
+  const name = c.req.param("name");
+  if (!["parcel-search.json", "map-stats.json"].includes(name)) return c.json({ error: "not_found" }, 404);
+  if (!c.env.GEOMETRY) return c.json({ error: "r2_binding_unavailable" }, 503);
+  const object = await c.env.GEOMETRY.get(name);
+  if (!object) return c.json({ error: "map_data_not_loaded" }, 404);
+  return new Response(object.body, { headers: { "content-type": "application/json", "cache-control": "public, max-age=86400, s-maxage=604800" } });
+});
+
 app.post("/api/auction-alerts", async (c) => {
   const form = await c.req.formData();
   const email = String(form.get("email") || "").trim().toLowerCase();

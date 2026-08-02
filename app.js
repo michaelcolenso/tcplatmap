@@ -162,6 +162,12 @@ app.get("/api/search-index", (req, res) => {
 });
 
 app.use(express.static(path.join(__dirname, "public"), { maxAge: 0 }));
+app.use("/map-data", express.static(path.join(__dirname, "data", "dist"), {
+  maxAge: "1d",
+  setHeaders(res, file) {
+    if (file.endsWith(".pmtiles")) res.type("application/octet-stream");
+  },
+}));
 
 app.get("/", (req, res) => {
   res.sendFile(path.join(__dirname, "public", "index.html"));
