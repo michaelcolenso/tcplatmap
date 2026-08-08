@@ -1,11 +1,69 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#f5f3ee">
-<title>BuildingTC Property Map</title><link rel="stylesheet" href="/vendor/maplibre/maplibre-gl.css"><link rel="stylesheet" href="/map-v2/css/map.css"></head>
-<body><main id="map" aria-label="Interactive Traverse City parcel map"></main>
-<header class="mast"><div class="brand"><strong>BuildingTC</strong><span>Property Map</span></div><p>Explore parcels, assessed values, property classes and recorded sales across Traverse City.</p></header>
-<div class="tools"><div class="search-wrap"><label class="sr" for="search">Search address or parcel number</label><input id="search" role="combobox" aria-autocomplete="list" aria-controls="results" aria-expanded="false" placeholder="Address or parcel number"><ul id="results" role="listbox" hidden></ul></div><button id="layers-button" aria-expanded="false" aria-controls="layers">Layers</button></div>
-<section id="layers" class="layers" hidden aria-label="Map layers"><div class="layer-head"><strong>Map view</strong><button id="layers-close" aria-label="Close layers">×</button></div><label><input type="radio" name="view" value="parcels" checked> Parcels</label><label><input type="radio" name="view" value="land-use"> Land use</label><label><input type="radio" name="view" value="assessed-value"> Assessed value</label><label><input type="radio" name="view" value="year-built"> Year built</label><div id="legend"></div></section>
-<section id="panel" class="panel" hidden aria-labelledby="parcel-heading"><div id="grip" class="grip" tabindex="0" role="button" aria-label="Expand parcel details"><i></i></div><button id="panel-close" class="close" aria-label="Close parcel details">×</button><div id="parcel"></div><details id="sales"><summary>Full sales history</summary><div id="sales-content"></div></details></section>
-<footer class="context"><span id="coverage">Traverse City coverage</span> · <a href="/about-data">About the data</a><span class="disclaimer">Assessed value is not necessarily market value.</span></footer>
-<div id="status" role="status" aria-live="polite">Loading parcel map…</div>
-<script src="/vendor/pmtiles/pmtiles.js"></script><script type="module" src="/map-v2/js/main.js"></script></body></html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+    <meta name="theme-color" content="#17352f">
+    <meta name="description" content="Explore Traverse City parcels, land use, assessed values, building ages, and recorded property sales.">
+    <title>BuildingTC — Traverse City Property Explorer</title>
+    <link rel="preconnect" href="https://tile.openstreetmap.org">
+    <link rel="stylesheet" href="/vendor/maplibre/maplibre-gl.css">
+    <link rel="stylesheet" href="/map-v2/css/map.css">
+  </head>
+  <body>
+    <a class="skip-link" href="#search">Skip to property search</a>
+    <main id="map" aria-label="Interactive Traverse City parcel map"></main>
+
+    <header class="mast">
+      <a class="brand" href="/" aria-label="BuildingTC home">
+        <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span><strong>building<span>TC</span></strong><small>Property intelligence for Traverse City</small></span>
+      </a>
+      <nav aria-label="Primary navigation">
+        <a class="active" href="/">Map</a><a href="/auctions">Auctions</a><a href="/about-data">About</a>
+      </nav>
+    </header>
+
+    <section class="explorer" aria-label="Property explorer">
+      <div class="explorer-heading">
+        <p class="eyebrow">Grand Traverse County</p>
+        <h1>See the city,<br><em>parcel by parcel.</em></h1>
+        <p class="dek">Search public property records and explore the patterns shaping Traverse City.</p>
+      </div>
+      <div class="search-wrap">
+        <label for="search"><span aria-hidden="true">⌕</span><b>Find a property</b></label>
+        <input id="search" role="combobox" aria-autocomplete="list" aria-controls="results" aria-expanded="false" autocomplete="off" placeholder="Try “Front Street” or a parcel ID">
+        <kbd>⌘ K</kbd>
+        <ul id="results" role="listbox" hidden></ul>
+      </div>
+      <div class="explorer-foot">
+        <span><i class="pulse"></i> Public data explorer</span>
+        <span>Click any outlined parcel</span>
+      </div>
+    </section>
+
+    <div class="map-tools" aria-label="Map tools">
+      <button id="layers-button" aria-expanded="false" aria-controls="layers"><span aria-hidden="true">◫</span> Map layers</button>
+    </div>
+    <section id="layers" class="layers" hidden aria-label="Map layers">
+      <div class="layer-head"><div><p class="eyebrow">Data lens</p><strong>Color the city by</strong></div><button id="layers-close" aria-label="Close layers">×</button></div>
+      <label><input type="radio" name="view" value="parcels" checked><span><b>Parcel outlines</b><small>A clear, neutral overview</small></span></label>
+      <label><input type="radio" name="view" value="land-use"><span><b>Property class</b><small>Residential, commercial &amp; more</small></span></label>
+      <label><input type="radio" name="view" value="assessed-value"><span><b>Assessed value</b><small>Compare public valuations</small></span></label>
+      <label><input type="radio" name="view" value="year-built"><span><b>Year built</b><small>Read the age of the city</small></span></label>
+      <div id="legend"></div>
+    </section>
+
+    <section id="panel" class="panel" hidden aria-labelledby="parcel-heading">
+      <div id="grip" class="grip" tabindex="0" role="button" aria-label="Expand parcel details"><i></i></div>
+      <button id="panel-close" class="close" aria-label="Close parcel details">×</button>
+      <p class="eyebrow">Property record</p><div id="parcel"></div>
+      <details id="sales"><summary>View complete sales history <span>↓</span></summary><div id="sales-content"></div></details>
+      <p class="record-note">Public records can contain errors or omissions. Verify important details with the county.</p>
+    </section>
+
+    <footer class="context"><span><i></i> Traverse City parcel coverage</span><a href="/about-data">Sources &amp; methodology ↗</a></footer>
+    <div id="status" role="status" aria-live="polite"><i></i> Loading parcel records…</div>
+    <script src="/vendor/pmtiles/pmtiles.js"></script><script type="module" src="/map-v2/js/main.js"></script>
+  </body>
+</html>
