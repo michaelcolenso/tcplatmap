@@ -32,8 +32,19 @@ function parcelSlug(parcelId, address) {
 
 function streetFromAddress(address) {
   const text = String(address || "").trim();
-  const withoutHouseNumber = text.replace(/^\d+[A-Za-z]?\s+/, "");
-  return withoutHouseNumber.replace(/\b(?:apt|unit|ste|suite)\b.*$/i, "").trim() || null;
+  const withoutHouseNumber = text.replace(/^\d+[A-Za-z]?(?:-\d+)?\s+/, "");
+  const withoutNamedUnit = withoutHouseNumber
+    .replace(/\b(?:apt|apartment|unit|ste|suite|lot|bldg|building|spc|space|trlr|trailer|#)\b.*$/i, "")
+    .replace(/\s+#\S+.*$/, "")
+    .trim();
+  // Strip trailing unit codes after a street suffix/direction (e.g. "US 31 NORTH 21-04", "SIMSBURY ST 9", "FRONT ST B")
+  const withoutTrailingUnit = withoutNamedUnit
+    .replace(
+      /\b(st|street|rd|road|ave|avenue|dr|drive|ln|lane|ct|court|cir|circle|way|pl|place|trl|trail|blvd|boulevard|pkwy|parkway|hwy|highway|ter|terrace|loop|pass|path|north|south|east|west|n|s|e|w)\s+(?:\d[\w-]*|[a-z])$/i,
+      "$1"
+    )
+    .trim();
+  return withoutTrailingUnit || null;
 }
 
 function esriGeometryToGeoJSON(geometry) {

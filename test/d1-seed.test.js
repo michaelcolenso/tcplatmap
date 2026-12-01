@@ -1,0 +1,40 @@
+const assert = require("node:assert/strict");
+const test = require("node:test");
+const {
+  GEOMETRY_REF,
+  buildAuctionsSqlFromRows,
+  buildParcelsSqlFromFeatures,
+  buildSalesSqlFromRows,
+} = require("../scripts/build-d1-seed");
+
+test("buildParcelsSqlFromFeatures populates geometry_ref and uses ON CONFLICT DO UPDATE", () => {
+  const sql = buildParcelsSqlFromFeatures([
+    {
+      geometry: { type: "Polygon", coordinates: [[[-85.6, 44.7], [-85.5, 44.7], [-85.5, 44.8], [-85.6, 44.7]]] },
+      properties: {
+        parcel_id: "28-51-746-001-00",
+        slug: "28-51-746-001-00-120-huron-st",
+        address: "120 HURON ST",
+        acreage: 0.22,
+        assessed_value: 159100,
+        owner_name: "TEST OWNER",
+        suppress_owner: true,
+        street_name: "HURON ST",
+        street_slug: "huron-st",
+        plat_name: null,
+        plat_slug: null,
+        tier: 0,
+      },
+    },
+  ]);
+  assert.match(sql, /INSERT INTO parcels \(parcel_id,slug,address,geometry_ref,/);
+  assert.match(sql, new RegExp(`'${GEOMETRY_REF}'`));
+  assert.match(sql, /ON CONFLICT\(parcel_id\) DO UPDATE SET/);
+  assert.doesNotMatch(sql, /INSERT OR REPLACE/);
+  assert.doesNotMatch(sql, /suppress_owner = excluded/);
+});
+
+test("buildSalesSqlFromRows and buildAuctionsSqlFromRows refuse to wipe tables when empty", () => {
+  assert.equal(buildSalesSqlFromRows([]), "");
+  assert.equal(buildAuctionsSqlFromRows([]), "");
+});

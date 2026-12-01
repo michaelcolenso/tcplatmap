@@ -4,7 +4,7 @@ const fs = require("fs");
 const path = require("path");
 const { chromium } = require("playwright");
 
-const baseUrl = process.env.MAP_URL || "http://127.0.0.1:8080/map-v2/";
+const baseUrl = process.env.MAP_URL || "http://127.0.0.1:8787/";
 const output = path.resolve("docs/screenshots");
 
 async function main() {

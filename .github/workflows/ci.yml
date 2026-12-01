@@ -1,0 +1,29 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+jobs:
+  test-and-verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Run unit tests
+        run: npm test
+      - name: Prepare and verify browser vendor assets
+        run: |
+          npm run assets:vendor
+          test -s public/vendor/maplibre/maplibre-gl.mjs
+          test -s public/vendor/maplibre/maplibre-gl.css
+          test -s public/vendor/pmtiles/pmtiles.js
+      - name: Guard against legacy PII assets in public/
+        run: |
+          test ! -e public/js/tcgeo.json
+          test -s public/robots.txt

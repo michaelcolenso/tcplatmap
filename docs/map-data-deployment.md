@@ -1,24 +1,21 @@
 # PMTiles build and R2 deployment
 
-Install Node 22+, project dependencies, and `tippecanoe` 2.49 or newer. Then run:
+Install Node 22+, project dependencies, and Felt's `tippecanoe` (2.49+). Then run:
 
 ```sh
+npm run sync:parcels
 npm run data:build:pmtiles
-npm run data:build:search
 npm run data:validate:map
 ```
 
-`PARCEL_SOURCE` and `MAP_DATA_OUT` override the input and output paths. Outputs are `data/dist/parcels.pmtiles`, `parcel-search.json`, and `map-stats.json`. The builder whitelists public summary properties and never emits owner names.
+`PARCEL_SOURCE` (defaults to `data/parcels-sync.geojson`) and `MAP_DATA_OUT` (defaults to `data/dist`) override the input and output paths. Outputs are `data/dist/parcels.pmtiles`, `parcel-search.json`, and `map-stats.json`. The builder whitelists public summary properties and never emits owner names.
 
-These outputs are deliberately ignored by Git. The PMTiles archive is a
-deployment artifact stored in R2, while JSON outputs are regenerated from the
-authoritative parcel source. This keeps binary archives and timestamped build
-metadata out of pull-request diffs.
+These outputs are intentionally ignored by Git. The PMTiles archive and JSON metadata are uploaded to the `tcplatmap-geometry` R2 bucket (automated weekly and on `workflow_dispatch` in `.github/workflows/sync.yml`).
 
-Authenticate Wrangler, then upload all three artifacts with:
+To upload manually after authenticating Wrangler:
 
 ```sh
 npm run data:upload:pmtiles
 ```
 
-The script targets `tcplatmap-geometry` unless `R2_BUCKET` is set. The Worker serves the archive with byte-range support at `/map-data/parcels.pmtiles`; static JSON is deployed with the site assets for now. Validate `/map-v2/` before changing the root route. Never add R2 credentials to the repository.
+The Worker serves the archive with byte-range and `HEAD` support at `/map-data/parcels.pmtiles`, and serves `parcel-search.json` and `map-stats.json` from `/map-data/:name`. Browser vendor bundles (`public/vendor/`) are generated automatically on every `wrangler dev` / `wrangler deploy` via `[build]` in `wrangler.toml`. Never commit R2 credentials or raw parcel files with owner names to the repository.

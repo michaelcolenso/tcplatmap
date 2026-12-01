@@ -8,6 +8,9 @@ routes = [
   { pattern = "www.buildingTC.com", custom_domain = true }
 ]
 
+[build]
+command = "npm run assets:vendor"
+
 [assets]
 directory = "./public"
 binding = "ASSETS"
@@ -27,5 +30,5 @@ binding = "GEOMETRY"
 bucket_name = "tcplatmap-geometry"
 
 [vars]
-SITE_URL = "https://buildingTC.com"
+SITE_URL = "https://buildingtc.com"
 OWNER_NAMES_ENABLED = "false"

@@ -1,63 +1,43 @@
-## Traverse City Plat Map
+# BuildingTC (`tcplatmap`)
 
-buildingTC.com
+Interactive Grand Traverse County & Traverse City property explorer, recorded sales archive, and foreclosure/tax auction tracker at **buildingtc.com**.
 
-Modernized map-only rebuild of the original tcplatmap app.
+## Architecture
 
-### Run locally
-1. Install deps:
+- **Cloudflare Worker (`site/src/worker.js`)** — Hono app serving static map assets, SSR parcel/hub/auction/about pages, D1-backed sales & parcel queries, tiered sitemaps, and R2 byte-range PMTiles delivery.
+- **Interactive map (`public/index.html`, `public/map-v2/`)** — MapLibre GL JS + PMTiles vector parcel layer over OpenFreeMap Positron, with owner-free client search index and URL-synced parcel/layer state.
+- **Data pipelines (`scripts/` + `.github/workflows/sync.yml`)** — Daily City of Traverse City sales & county auction syncs into D1; weekly Grand Traverse County GIS parcel sync into D1 + county-wide `parcels.pmtiles` / `parcel-search.json` / `map-stats.json` into R2.
+
+## Run locally
+
+1. Install dependencies (Node 22+):
 
 ```sh
 npm install
 ```
 
-2. Generate `data/sales.json` (offline, using the bundled legacy ArcGIS export):
-
-```sh
-npm run data:convert:legacy-sales
-```
-
-3. Start the server:
+2. Start the Cloudflare Worker locally (automatically runs `npm run assets:vendor` via `wrangler.toml` `[build]`):
 
 ```sh
 npm run dev
 ```
 
-Open `http://localhost:8080`.
-
-### Refresh sales data from ArcGIS REST (on-demand)
-1. Copy env template:
+3. Run tests:
 
 ```sh
-cp .env.example .env
+npm test
 ```
 
-2. Set `ARCGIS_SALES_URL` in `.env` to the ArcGIS layer `/query` endpoint, then run:
+## Sync & build data
 
 ```sh
-npm run data:fetch:sales
+npm run sync:parcels        # writes data/parcels-sync.geojson
+npm run sync:sales          # writes data/sales-sync.json
+npm run sync:auctions       # writes data/auctions-sync.json
+node scripts/build-d1-seed.js
+npm run data:build:pmtiles  # requires tippecanoe; writes data/dist/*
+npm run data:validate:map
+npm run data:upload:pmtiles # uploads data/dist/* to production R2 (--remote)
 ```
 
-### Parcel geometry tiles
-
-The map fetches only the geometry the viewport covers, as z14 tiles, instead of
-the whole county in one response (~56k parcels, 3.6 MB gzipped). Locally the dev
-server slices the bundled extract in memory, so there is nothing to build.
-
-For production, build the tiles and upload them alongside
-`county-simplified.geojson`:
-
-```sh
-node scripts/build-r2-geometry.js     # writes data/seed/county-simplified.geojson
-npm run data:build:tiles              # writes tiles/, tiles-manifest.json, search-index.json
-```
-
-Then put the three artifacts in the `tcplatmap-geometry` R2 bucket, preserving
-paths (`tiles/14/<x>/<y>.geojson`, `tiles-manifest.json`, `search-index.json`).
-
-The client asks for `tiles-manifest.json` first and falls back to the whole
-`/api/geojson` file when it is missing, so the map keeps working on a deployment
-whose bucket has no tiles yet — uploading them is what switches it over.
-
-### Legacy code
-The original 2014-era app (auth + API demos + Mongo) is preserved under `legacy/` and is not used by the current server.
+See [DATA-SOURCES.md](DATA-SOURCES.md) for source authority and terms, and [docs/map-data-deployment.md](docs/map-data-deployment.md) for PMTiles / R2 deployment details.
