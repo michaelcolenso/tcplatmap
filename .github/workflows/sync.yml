@@ -22,11 +22,6 @@ jobs:
           ARCGIS_SALES_URL: ${{ secrets.ARCGIS_SALES_URL }}
       - name: Sync auctions
         run: npm run sync:auctions
-      - name: Upload sync artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: sync-output
-          path: data/*-sync*.json
       - name: Build D1 seed
         run: node scripts/build-d1-seed.js
       - name: Load sales into D1
@@ -52,15 +47,17 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Install tippecanoe
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential libsqlite3-dev zlib1g-dev
+          git clone --depth 1 --branch 2.78.0 https://github.com/felt/tippecanoe.git /tmp/tippecanoe
+          make -C /tmp/tippecanoe -j"$(nproc)"
+          sudo make -C /tmp/tippecanoe install
       - name: Sync parcels
         run: npm run sync:parcels
         env:
           ARCGIS_PARCELS_URL: ${{ secrets.ARCGIS_PARCELS_URL }}
-      - name: Upload parcel artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: parcel-sync-output
-          path: data/parcels-sync.geojson
       - name: Build D1 seed
         run: node scripts/build-d1-seed.js
       - name: Load parcels into D1
@@ -69,11 +66,30 @@ jobs:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           command: d1 execute tcplatmap --remote --file=data/seed/parcels.sql
-      - name: Build R2 parcel geometry
-        run: node scripts/build-r2-geometry.js
-      - name: Upload parcel geometry to R2
+      - name: Build PMTiles and search index
+        run: |
+          PARCEL_SOURCE=data/parcels-sync.geojson npm run data:build:pmtiles
+          npm run data:validate:map
+      - name: Upload owner-free map stats artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: map-stats
+          path: data/dist/map-stats.json
+      - name: Upload parcels.pmtiles to R2
         uses: cloudflare/wrangler-action@v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: r2 object put tcplatmap-geometry/county-simplified.geojson --file=data/seed/county-simplified.geojson --remote --content-type=application/geo+json
+          command: r2 object put tcplatmap-geometry/parcels.pmtiles --file=data/dist/parcels.pmtiles --remote --content-type=application/octet-stream
+      - name: Upload parcel-search.json to R2
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: r2 object put tcplatmap-geometry/parcel-search.json --file=data/dist/parcel-search.json --remote --content-type=application/json
+      - name: Upload map-stats.json to R2
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: r2 object put tcplatmap-geometry/map-stats.json --file=data/dist/map-stats.json --remote --content-type=application/json

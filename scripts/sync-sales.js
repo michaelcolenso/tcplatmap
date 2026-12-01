@@ -116,8 +116,15 @@ async function main() {
     console.warn("[sales] ARCGIS_SALES_URL is not set; skipping sales sync. See DATA-SOURCES.md and .env.example to configure it.");
     return;
   }
-  const checkpoint = readCheckpoint();
+  const resume = process.env.SALES_RESUME === "1";
+  const checkpoint = resume ? readCheckpoint() : { offset: 0 };
   const rows = [];
+  if (resume && checkpoint.offset > 0 && fs.existsSync(outputPath)) {
+    try {
+      const existing = JSON.parse(fs.readFileSync(outputPath, "utf8"));
+      if (Array.isArray(existing)) rows.push(...existing);
+    } catch {}
+  }
   let invalidDates = 0;
   for await (const page of arcgisPages(sourceUrl, { offset: checkpoint.offset, pageSize, where, returnGeometry: false })) {
     console.log(`[sales] ${page.url} -> ${page.features.length}`);
@@ -132,6 +139,7 @@ async function main() {
   const { rows: unique, duplicates } = finalizeRows(rows);
   fs.mkdirSync(path.dirname(outputPath), { recursive: true });
   fs.writeFileSync(outputPath, JSON.stringify(unique, null, 2));
+  fs.rmSync(checkpointPath, { force: true });
   console.log(`[sales] wrote ${unique.length} normalized rows to ${outputPath} (${duplicates} duplicates dropped, ${invalidDates} implausible dates nulled)`);
 }
 
