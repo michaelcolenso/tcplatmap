@@ -27,24 +27,27 @@ test("buildParcelsSqlFromFeatures populates geometry_ref and uses ON CONFLICT DO
       },
     },
   ]);
+  assert.match(sql, /WITH incoming\(parcel_id, slug\) AS \(VALUES/);
+  assert.match(sql, /UPDATE parcels SET slug = lower\(parcel_id\) \|\| '-p-' \|\| hex\(parcel_id\)/);
   assert.match(sql, /INSERT INTO parcels \(parcel_id,slug,address,geometry_ref,/);
   assert.match(sql, new RegExp(`'${GEOMETRY_REF}'`));
   assert.match(sql, /ON CONFLICT\(parcel_id\) DO UPDATE SET/);
-  assert.match(sql, /ON CONFLICT\(slug\) DO UPDATE SET/);
   assert.doesNotMatch(sql, /INSERT OR REPLACE/);
+  assert.doesNotMatch(sql, /ON CONFLICT\(slug\)/);
   assert.doesNotMatch(sql, /suppress_owner = excluded/);
 });
 
-test("buildParcelsSqlFromFeatures deduplicates parcel_id (case-insensitively) and disambiguates duplicate slugs", () => {
+test("buildParcelsSqlFromFeatures deduplicates exact parcel_id and disambiguates duplicate slugs without dropping distinct IDs", () => {
   const geom = { type: "Polygon", coordinates: [[[-85.6, 44.7], [-85.5, 44.7], [-85.5, 44.8], [-85.6, 44.7]]] };
   const sql = buildParcelsSqlFromFeatures([
-    { geometry: null, properties: { parcel_id: "28-01-001-001-00a", slug: "same-slug", address: null } },
+    { geometry: null, properties: { parcel_id: "28-01-001-001-00A", slug: "same-slug", address: null } },
     { geometry: geom, properties: { parcel_id: "28-01-001-001-00A", slug: "same-slug", address: "100 MAIN ST" } },
+    { geometry: geom, properties: { parcel_id: "28-01-001-001-00a", slug: "same-slug", address: "100 MAIN ST" } },
     { geometry: geom, properties: { parcel_id: "28-01-001-002-00", slug: "same-slug", address: "102 MAIN ST" } },
   ]);
   assert.match(sql, /'28-01-001-001-00A','same-slug','100 MAIN ST'/);
-  assert.match(sql, /'28-01-001-002-00','same-slug-2','102 MAIN ST'/);
-  assert.doesNotMatch(sql, /'28-01-001-001-00a'/);
+  assert.match(sql, /'28-01-001-001-00a','same-slug-2','100 MAIN ST'/);
+  assert.match(sql, /'28-01-001-002-00','same-slug-3','102 MAIN ST'/);
 });
 
 test("buildSalesSqlFromRows and buildAuctionsSqlFromRows refuse to wipe tables when empty", () => {

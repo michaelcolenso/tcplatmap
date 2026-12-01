@@ -28,21 +28,22 @@ function batches(rows, size) {
 }
 
 function buildParcelsSqlFromFeatures(features = [], batchSize = BATCH_SIZE) {
-  // Deduplicate by parcel_id (case-insensitive) and guarantee unique slugs across
-  // all emitted rows so multi-row upserts never trip UNIQUE(parcels.slug).
+  // Deduplicate by exact parcel_id (preserving distinct case-sensitive IDs) and
+  // guarantee unique slugs across all emitted rows.
   const byId = new Map();
   for (const f of features) {
     const p = f?.properties;
     if (!p?.parcel_id) continue;
-    const key = String(p.parcel_id).trim().toUpperCase();
+    const id = String(p.parcel_id).trim();
+    if (!id) continue;
     const candidate = {
       ...p,
-      parcel_id: String(p.parcel_id).trim(),
+      parcel_id: id,
       geometry_ref: f.geometry ? GEOMETRY_REF : null,
     };
-    const prev = byId.get(key);
+    const prev = byId.get(id);
     if (!prev || (!prev.geometry_ref && candidate.geometry_ref) || (!prev.address && candidate.address)) {
-      byId.set(key, candidate);
+      byId.set(id, candidate);
     }
   }
 
@@ -64,7 +65,8 @@ function buildParcelsSqlFromFeatures(features = [], batchSize = BATCH_SIZE) {
     "parcel_id", "slug", "address", "geometry_ref", "acreage", "assessed_value",
     "owner_name", "suppress_owner", "street_name", "street_slug", "plat_name", "plat_slug", "tier",
   ];
-  const nonKeyUpdate = [
+  const updateSet = [
+    "slug = excluded.slug",
     "address = excluded.address",
     "geometry_ref = excluded.geometry_ref",
     "acreage = excluded.acreage",
@@ -76,14 +78,19 @@ function buildParcelsSqlFromFeatures(features = [], batchSize = BATCH_SIZE) {
     "plat_slug = excluded.plat_slug",
     "updated_at = CURRENT_TIMESTAMP",
   ].join(", ");
-  const idConflictUpdate = [
-    "slug = CASE WHEN EXISTS (SELECT 1 FROM parcels p2 WHERE p2.slug = excluded.slug AND p2.parcel_id != parcels.parcel_id) THEN parcels.slug ELSE excluded.slug END",
-    nonKeyUpdate,
-  ].join(", ");
 
-  // Upsert preserves suppress_owner and tier overrides, avoids DELETE+INSERT
-  // FK issues, and handles pre-existing slug collisions cleanly.
+  // Before each batch upsert, park any pre-existing row holding a colliding
+  // slug under a different parcel_id (or a swapped slug within the batch) to a
+  // unique hex(parcel_id) slug. This preserves both rows' identities, foreign
+  // keys, suppress_owner, and tier without overwriting the wrong parcel.
   const statements = batches(rows, batchSize).map((batch) => {
+    const incomingPairs = batch.map((p) => `(${sqlStr(p.parcel_id)},${sqlStr(p.slug)})`).join(",\n");
+    const parkSql =
+      `WITH incoming(parcel_id, slug) AS (VALUES\n${incomingPairs}\n)\n` +
+      `UPDATE parcels SET slug = lower(parcel_id) || '-p-' || hex(parcel_id)\n` +
+      `WHERE slug IN (SELECT slug FROM incoming)\n` +
+      `  AND NOT EXISTS (SELECT 1 FROM incoming WHERE incoming.parcel_id = parcels.parcel_id AND incoming.slug = parcels.slug);`;
+
     const values = batch.map((p) => `(${[
       sqlStr(p.parcel_id),
       sqlStr(p.slug),
@@ -99,7 +106,8 @@ function buildParcelsSqlFromFeatures(features = [], batchSize = BATCH_SIZE) {
       sqlStr(p.plat_slug),
       sqlNum(p.tier ?? 0),
     ].join(",")})`).join(",\n");
-    return `INSERT INTO parcels (${columns.join(",")}) VALUES\n${values}\nON CONFLICT(parcel_id) DO UPDATE SET ${idConflictUpdate}\nON CONFLICT(slug) DO UPDATE SET ${nonKeyUpdate};`;
+    const upsertSql = `INSERT INTO parcels (${columns.join(",")}) VALUES\n${values}\nON CONFLICT(parcel_id) DO UPDATE SET ${updateSet};`;
+    return `${parkSql}\n${upsertSql}`;
   });
   return statements.join("\n");
 }
