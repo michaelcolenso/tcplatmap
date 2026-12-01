@@ -28,12 +28,37 @@ function batches(rows, size) {
 }
 
 function buildParcelsSqlFromFeatures(features = [], batchSize = BATCH_SIZE) {
-  const rows = features
-    .filter((f) => f?.properties?.parcel_id)
-    .map((f) => ({
-      ...f.properties,
+  // Deduplicate by exact parcel_id (preserving distinct case-sensitive IDs) and
+  // guarantee unique slugs across all emitted rows.
+  const byId = new Map();
+  for (const f of features) {
+    const p = f?.properties;
+    if (!p?.parcel_id) continue;
+    const id = String(p.parcel_id).trim();
+    if (!id) continue;
+    const candidate = {
+      ...p,
+      parcel_id: id,
       geometry_ref: f.geometry ? GEOMETRY_REF : null,
-    }));
+    };
+    const prev = byId.get(id);
+    if (!prev || (!prev.geometry_ref && candidate.geometry_ref) || (!prev.address && candidate.address)) {
+      byId.set(id, candidate);
+    }
+  }
+
+  const seenSlugs = new Set();
+  const rows = [];
+  for (const p of byId.values()) {
+    const baseSlug = String(p.slug || p.parcel_id.toLowerCase()).trim();
+    let slug = baseSlug;
+    let n = 2;
+    while (seenSlugs.has(slug)) {
+      slug = `${baseSlug}-${n++}`;
+    }
+    seenSlugs.add(slug);
+    rows.push({ ...p, slug });
+  }
   if (!rows.length) return "";
 
   const columns = [
@@ -54,9 +79,18 @@ function buildParcelsSqlFromFeatures(features = [], batchSize = BATCH_SIZE) {
     "updated_at = CURRENT_TIMESTAMP",
   ].join(", ");
 
-  // Upsert preserves suppress_owner and tier overrides and avoids DELETE+INSERT
-  // side effects on foreign keys (e.g. parcel_neighbors).
+  // Before each batch upsert, park any pre-existing row holding a colliding
+  // slug under a different parcel_id (or a swapped slug within the batch) to a
+  // unique hex(parcel_id) slug. This preserves both rows' identities, foreign
+  // keys, suppress_owner, and tier without overwriting the wrong parcel.
   const statements = batches(rows, batchSize).map((batch) => {
+    const incomingPairs = batch.map((p) => `(${sqlStr(p.parcel_id)},${sqlStr(p.slug)})`).join(",\n");
+    const parkSql =
+      `WITH incoming(parcel_id, slug) AS (VALUES\n${incomingPairs}\n)\n` +
+      `UPDATE parcels SET slug = lower(parcel_id) || '-p-' || hex(parcel_id)\n` +
+      `WHERE slug IN (SELECT slug FROM incoming)\n` +
+      `  AND NOT EXISTS (SELECT 1 FROM incoming WHERE incoming.parcel_id = parcels.parcel_id AND incoming.slug = parcels.slug);`;
+
     const values = batch.map((p) => `(${[
       sqlStr(p.parcel_id),
       sqlStr(p.slug),
@@ -72,7 +106,8 @@ function buildParcelsSqlFromFeatures(features = [], batchSize = BATCH_SIZE) {
       sqlStr(p.plat_slug),
       sqlNum(p.tier ?? 0),
     ].join(",")})`).join(",\n");
-    return `INSERT INTO parcels (${columns.join(",")}) VALUES\n${values}\nON CONFLICT(parcel_id) DO UPDATE SET ${updateSet};`;
+    const upsertSql = `INSERT INTO parcels (${columns.join(",")}) VALUES\n${values}\nON CONFLICT(parcel_id) DO UPDATE SET ${updateSet};`;
+    return `${parkSql}\n${upsertSql}`;
   });
   return statements.join("\n");
 }
