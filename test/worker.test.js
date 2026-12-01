@@ -220,3 +220,27 @@ test("POST /api/auction-alerts handles invalid bodies, cross-origin, honeypot, a
   assert.equal(okRes.status, 200);
   assert.deepEqual(inserted, ["buyer@example.com"]);
 });
+
+test("handles immutable Headers returned by Cloudflare ASSETS.fetch without 500", async () => {
+  const { default: app } = await workerMod;
+  const ASSETS = {
+    async fetch() {
+      const res = new Response("Not Found", { status: 404, headers: { "content-type": "text/plain" } });
+      Object.defineProperty(res, "headers", {
+        value: new Proxy(res.headers, {
+          get(target, prop) {
+            if (prop === "set" || prop === "append" || prop === "delete") {
+              return () => { throw new TypeError("Can't modify immutable headers."); };
+            }
+            const val = target[prop];
+            return typeof val === "function" ? val.bind(target) : val;
+          },
+        }),
+      });
+      return res;
+    },
+  };
+  const res = await app.request("https://buildingtc.com/js/tcgeo.json", {}, { ASSETS });
+  assert.equal(res.status, 404);
+  assert.equal(res.headers.get("x-content-type-options"), "nosniff");
+});

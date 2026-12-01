@@ -28,20 +28,43 @@ function batches(rows, size) {
 }
 
 function buildParcelsSqlFromFeatures(features = [], batchSize = BATCH_SIZE) {
-  const rows = features
-    .filter((f) => f?.properties?.parcel_id)
-    .map((f) => ({
-      ...f.properties,
+  // Deduplicate by parcel_id (case-insensitive) and guarantee unique slugs across
+  // all emitted rows so multi-row upserts never trip UNIQUE(parcels.slug).
+  const byId = new Map();
+  for (const f of features) {
+    const p = f?.properties;
+    if (!p?.parcel_id) continue;
+    const key = String(p.parcel_id).trim().toUpperCase();
+    const candidate = {
+      ...p,
+      parcel_id: String(p.parcel_id).trim(),
       geometry_ref: f.geometry ? GEOMETRY_REF : null,
-    }));
+    };
+    const prev = byId.get(key);
+    if (!prev || (!prev.geometry_ref && candidate.geometry_ref) || (!prev.address && candidate.address)) {
+      byId.set(key, candidate);
+    }
+  }
+
+  const seenSlugs = new Set();
+  const rows = [];
+  for (const p of byId.values()) {
+    const baseSlug = String(p.slug || p.parcel_id.toLowerCase()).trim();
+    let slug = baseSlug;
+    let n = 2;
+    while (seenSlugs.has(slug)) {
+      slug = `${baseSlug}-${n++}`;
+    }
+    seenSlugs.add(slug);
+    rows.push({ ...p, slug });
+  }
   if (!rows.length) return "";
 
   const columns = [
     "parcel_id", "slug", "address", "geometry_ref", "acreage", "assessed_value",
     "owner_name", "suppress_owner", "street_name", "street_slug", "plat_name", "plat_slug", "tier",
   ];
-  const updateSet = [
-    "slug = excluded.slug",
+  const nonKeyUpdate = [
     "address = excluded.address",
     "geometry_ref = excluded.geometry_ref",
     "acreage = excluded.acreage",
@@ -53,9 +76,13 @@ function buildParcelsSqlFromFeatures(features = [], batchSize = BATCH_SIZE) {
     "plat_slug = excluded.plat_slug",
     "updated_at = CURRENT_TIMESTAMP",
   ].join(", ");
+  const idConflictUpdate = [
+    "slug = CASE WHEN EXISTS (SELECT 1 FROM parcels p2 WHERE p2.slug = excluded.slug AND p2.parcel_id != parcels.parcel_id) THEN parcels.slug ELSE excluded.slug END",
+    nonKeyUpdate,
+  ].join(", ");
 
-  // Upsert preserves suppress_owner and tier overrides and avoids DELETE+INSERT
-  // side effects on foreign keys (e.g. parcel_neighbors).
+  // Upsert preserves suppress_owner and tier overrides, avoids DELETE+INSERT
+  // FK issues, and handles pre-existing slug collisions cleanly.
   const statements = batches(rows, batchSize).map((batch) => {
     const values = batch.map((p) => `(${[
       sqlStr(p.parcel_id),
@@ -72,7 +99,7 @@ function buildParcelsSqlFromFeatures(features = [], batchSize = BATCH_SIZE) {
       sqlStr(p.plat_slug),
       sqlNum(p.tier ?? 0),
     ].join(",")})`).join(",\n");
-    return `INSERT INTO parcels (${columns.join(",")}) VALUES\n${values}\nON CONFLICT(parcel_id) DO UPDATE SET ${updateSet};`;
+    return `INSERT INTO parcels (${columns.join(",")}) VALUES\n${values}\nON CONFLICT(parcel_id) DO UPDATE SET ${idConflictUpdate}\nON CONFLICT(slug) DO UPDATE SET ${nonKeyUpdate};`;
   });
   return statements.join("\n");
 }

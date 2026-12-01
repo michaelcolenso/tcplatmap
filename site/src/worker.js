@@ -102,14 +102,21 @@ app.use("*", async (c, next) => {
     return c.redirect(`${siteUrl(c.env)}${url.pathname}${url.search}`, 301);
   }
   await next();
-  c.res.headers.set("X-Content-Type-Options", "nosniff");
-  c.res.headers.set("X-Frame-Options", "DENY");
-  c.res.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
-  c.res.headers.set("Permissions-Policy", "geolocation=(), camera=(), microphone=()");
-  const ct = c.res.headers.get("content-type") || "";
+  // Clone headers before mutating: Cloudflare ASSETS.fetch() returns immutable Headers.
+  const headers = new Headers(c.res.headers);
+  headers.set("X-Content-Type-Options", "nosniff");
+  headers.set("X-Frame-Options", "DENY");
+  headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
+  headers.set("Permissions-Policy", "geolocation=(), camera=(), microphone=()");
+  const ct = headers.get("content-type") || "";
   if (ct.includes("text/html")) {
-    c.res.headers.set("Content-Security-Policy", CSP_HEADER);
+    headers.set("Content-Security-Policy", CSP_HEADER);
   }
+  c.res = new Response(c.res.body, {
+    status: c.res.status,
+    statusText: c.res.statusText,
+    headers,
+  });
 });
 
 app.get("/map-v2", (c) => c.redirect("/", 301));
