@@ -119,6 +119,7 @@ app.use("*", async (c, next) => {
   });
 });
 
+app.get("/index.html", (c) => c.redirect("/", 301));
 app.get("/map-v2", (c) => c.redirect("/", 301));
 app.get("/map-v2/", (c) => c.redirect("/", 301));
 
@@ -131,7 +132,7 @@ app.get("/about-data", (c) => {
       <p>buildingTC.com aggregates public Grand Traverse County and City of Traverse City property records into an interactive parcel explorer and searchable property archive.</p>
       <h2>Sources &amp; update cadence</h2>
       <ul>
-        <li><strong>County parcels &amp; assessments:</strong> Grand Traverse County Equalization/GIS public Tax Parcel layer, synced weekly.</li>
+        <li><strong>County parcels &amp; assessments:</strong> Grand Traverse County Equalization/GIS public Tax Parcel layer, synced weekly and enriched with City of Traverse City building year-built records (city parcels, <code>28-51-*</code>).</li>
         <li><strong>Recorded property sales:</strong> City of Traverse City municipal GIS sales table (city parcels, <code>28-51-*</code>), synced daily.</li>
         <li><strong>Foreclosure &amp; tax auctions:</strong> Grand Traverse County Sheriff foreclosure summaries and Michigan public tax-foreclosure catalog listings, synced daily.</li>
       </ul>

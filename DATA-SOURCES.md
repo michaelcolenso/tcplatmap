@@ -20,7 +20,8 @@ This inventory is the Phase 1 source ledger for buildingTC.com. Every sync job m
   - `acreage`: parcel acreage / net acres.
   - `assessed_value`: current assessed value.
   - `owner_name`: nullable and suppressed unless explicitly approved.
-  - `geometry_ref`: R2 key for simplified parcel GeoJSON.
+  - `geometry_ref`: R2 key / PMTiles reference (`pmtiles:parcels`).
+  - `year_built`: county `RESYRBLT` is currently null across all rows; `scripts/sync-parcels.js` enriches city parcels (`28-51-*`) with `resb_yearbuilt` / `cib_yearbuilt` from `https://tcgis.traversecitymi.gov/arcgis/rest/services/Property/CityParcelViewer/MapServer/0/query` (same municipal-official MapServer as the Sales table; ~8,018 city parcels populated).
 
 ## Sales / transfer data
 

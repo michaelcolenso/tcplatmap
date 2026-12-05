@@ -359,7 +359,7 @@ function renderLegend() {
   } else if (state.view === "assessed-value") {
     l.innerHTML = "Assessed-value bands: gray = exempt/no data · under $50k · $50–100k · $100–200k · $200–500k · $500k+";
   } else if (state.view === "year-built") {
-    l.innerHTML = "Gray = unknown · Pre-1900 · 1900–1929 · 1930–1959 · 1960–1989 · 1990–2009 · 2010–present";
+    l.innerHTML = "Traverse City parcels · Gray = outside city or unknown · Pre-1900 · 1900–1929 · 1930–1959 · 1960–1989 · 1990–2009 · 2010–present";
   } else {
     l.innerHTML = "Neutral parcel boundaries; zoom in to inspect.";
   }
