@@ -14,6 +14,7 @@ command = "npm run assets:vendor"
 [assets]
 directory = "./public"
 binding = "ASSETS"
+run_worker_first = ["/", "/index.html", "/robots.txt"]
 
 [[d1_databases]]
 binding = "DB"

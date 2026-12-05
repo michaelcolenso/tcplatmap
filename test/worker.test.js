@@ -61,11 +61,19 @@ function makeMockR2(bytes = new Uint8Array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9])) {
   };
 }
 
-test("redirects www.buildingtc.com and /map-v2/ to canonical apex URLs", async () => {
+test("redirects www.buildingtc.com, /index.html, and /map-v2/ to canonical apex URLs", async () => {
   const { default: app } = await workerMod;
+  const wwwRootRes = await app.request("https://www.buildingtc.com/", {}, { SITE_URL: "https://buildingtc.com" });
+  assert.equal(wwwRootRes.status, 301);
+  assert.equal(wwwRootRes.headers.get("location"), "https://buildingtc.com/");
+
   const wwwRes = await app.request("https://www.buildingtc.com/auctions?foo=1", {}, { SITE_URL: "https://buildingtc.com" });
   assert.equal(wwwRes.status, 301);
   assert.equal(wwwRes.headers.get("location"), "https://buildingtc.com/auctions?foo=1");
+
+  const idxRes = await app.request("https://buildingtc.com/index.html");
+  assert.equal(idxRes.status, 301);
+  assert.equal(idxRes.headers.get("location"), "/");
 
   const v2Res = await app.request("https://buildingtc.com/map-v2/");
   assert.equal(v2Res.status, 301);

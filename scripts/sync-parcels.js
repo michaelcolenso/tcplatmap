@@ -6,9 +6,16 @@ require("dotenv").config();
 // County GIS terms confirmed 2026-07-24 (see DATA-SOURCES.md); layer
 // requires /query appended to the MapServer/0 layer root.
 const DEFAULT_PARCELS_URL = "https://gis.gtcountymi.gov/arcgis/rest/services/Public_Services/Tax_Parcel_Public/MapServer/0/query";
+// City of Traverse City parcel layer (same service as Sales table; provides
+// resb_yearbuilt and cib_yearbuilt which are blank in the county layer).
+const DEFAULT_CITY_PARCELS_URL = "https://tcgis.traversecitymi.gov/arcgis/rest/services/Property/CityParcelViewer/MapServer/0/query";
 const sourceUrl = process.env.ARCGIS_PARCELS_URL || DEFAULT_PARCELS_URL;
+const citySourceUrl = process.env.ARCGIS_CITY_PARCELS_URL !== undefined ? process.env.ARCGIS_CITY_PARCELS_URL : DEFAULT_CITY_PARCELS_URL;
 const outputPath = path.resolve(process.env.PARCELS_SYNC_OUT || "data/parcels-sync.geojson");
 const pageSize = Number(process.env.ARCGIS_PAGE_SIZE) || 1000;
+
+const MIN_YEAR_BUILT = 1850;
+const MAX_YEAR_BUILT = new Date().getUTCFullYear() + 1;
 
 function slugify(value) {
   return String(value || "")
@@ -19,7 +26,7 @@ function slugify(value) {
 }
 
 function canonicalParcelId(attributes = {}) {
-  const raw = attributes.pnum || attributes.PNUM || attributes.parcel_id || attributes.PARCEL_ID || attributes.PARCELNO || attributes.PIN || "";
+  const raw = attributes.pnum || attributes.PNUM || attributes.PIN_Full || attributes.parcel_id || attributes.PARCEL_ID || attributes.PARCELNO || attributes.PIN || "";
   const id = String(raw).trim();
   if (!id) return "";
   return id.startsWith("28-") ? id : `28-${id}`;
@@ -68,15 +75,26 @@ function cleanValue(value) {
   return text ? text : null;
 }
 
+function validYearBuilt(value) {
+  const n = Number(value);
+  if (!Number.isInteger(n) || n < MIN_YEAR_BUILT || n > MAX_YEAR_BUILT) return null;
+  return n;
+}
+
+function extractYearBuilt(a = {}) {
+  return validYearBuilt(a.RESYRBLT) ?? validYearBuilt(a.resb_yearbuilt) ?? validYearBuilt(a.cib_yearbuilt) ?? validYearBuilt(a.year_built) ?? null;
+}
+
 // Field names verified 2026-07-24 against the live Tax_Parcel_Public/MapServer/0
-// service (see DATA-SOURCES.md); the county's fieldAliases differ from what
-// earlier field-name guesses in this function expected.
-function normalize(feature) {
+// service (see DATA-SOURCES.md); enriched with City of Traverse City year_built
+// values when county RESYRBLT is empty.
+function normalize(feature, yearBuiltByPin = null) {
   const a = feature.attributes || {};
   const parcelId = canonicalParcelId(a);
   const address = cleanValue(a.SITEADDRESS ?? a.propstreetcombined ?? a.SITE_ADDRESS ?? a.address);
   const streetName = streetFromAddress(address);
   const platName = cleanValue(a.CNVYNAME ?? a.platname ?? a.PLAT_NAME ?? a.subdivision);
+  const yearBuilt = extractYearBuilt(a) ?? (yearBuiltByPin?.get(parcelId) ?? null);
   return {
     type: "Feature",
     geometry: esriGeometryToGeoJSON(feature.geometry),
@@ -93,13 +111,35 @@ function normalize(feature) {
       plat_name: platName,
       plat_slug: platName ? slugify(platName) : null,
       tier: 0,
-      // Map-rendering-only fields (not stored in D1, only in the R2 geometry
-      // export): classdesc drives marker color, year_built only exists for
-      // residential parcels in this source (no separate commercial field).
+      // Map-rendering-only fields (not stored in D1, only in the PMTiles export).
       classdesc: cleanValue(a.CLASSDSCRP),
-      year_built: Number(a.RESYRBLT) || null,
+      year_built: yearBuilt,
     },
   };
+}
+
+async function fetchCityYearBuilt(url = citySourceUrl) {
+  const map = new Map();
+  if (!url || url.toLowerCase() === "none") return map;
+  try {
+    for await (const page of arcgisPages(url, {
+      pageSize: 2000,
+      where: `resb_yearbuilt >= ${MIN_YEAR_BUILT} OR cib_yearbuilt >= ${MIN_YEAR_BUILT}`,
+      outFields: "pnum,PIN_Full,resb_yearbuilt,cib_yearbuilt",
+      returnGeometry: false,
+    })) {
+      for (const feature of page.features) {
+        const a = feature.attributes || {};
+        const id = canonicalParcelId(a);
+        const yr = extractYearBuilt(a);
+        if (id && yr) map.set(id, yr);
+      }
+    }
+    console.log(`[parcels] loaded ${map.size} Traverse City year_built records`);
+  } catch (error) {
+    console.warn(`[parcels] Traverse City year_built enrichment failed, continuing without it: ${error.message}`);
+  }
+  return map;
 }
 
 async function main() {
@@ -107,16 +147,32 @@ async function main() {
     console.warn("[parcels] ARCGIS_PARCELS_URL is not set; skipping parcel sync. Verify DATA-SOURCES.md terms before enabling.");
     return;
   }
+  const yearBuiltByPin = await fetchCityYearBuilt();
   const features = [];
+  let enriched = 0;
   for await (const page of arcgisPages(sourceUrl, { pageSize, returnGeometry: true, outFields: "*", outSR: 4326 })) {
     console.log(`[parcels] ${page.url} -> ${page.features.length}`);
-    for (const feature of page.features) features.push(normalize(feature));
+    for (const feature of page.features) {
+      const normalized = normalize(feature, yearBuiltByPin);
+      if (normalized.properties.year_built) enriched += 1;
+      features.push(normalized);
+    }
   }
   fs.mkdirSync(path.dirname(outputPath), { recursive: true });
   fs.writeFileSync(outputPath, JSON.stringify({ type: "FeatureCollection", features }, null, 2));
-  console.log(`[parcels] wrote ${features.length} features to ${outputPath}`);
+  console.log(`[parcels] wrote ${features.length} features (${enriched} with year_built) to ${outputPath}`);
 }
 
 if (require.main === module) main().catch((error) => { console.error(error); process.exit(1); });
 
-module.exports = { canonicalParcelId, esriGeometryToGeoJSON, normalize, parcelSlug, slugify, streetFromAddress };
+module.exports = {
+  canonicalParcelId,
+  esriGeometryToGeoJSON,
+  extractYearBuilt,
+  fetchCityYearBuilt,
+  normalize,
+  parcelSlug,
+  slugify,
+  streetFromAddress,
+  validYearBuilt,
+};
