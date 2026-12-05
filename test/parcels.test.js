@@ -1,7 +1,7 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 const { buildArcgisQueryUrl } = require("../scripts/lib/arcgis");
-const { canonicalParcelId, esriGeometryToGeoJSON, normalize, streetFromAddress } = require("../scripts/sync-parcels");
+const { canonicalParcelId, esriGeometryToGeoJSON, extractYearBuilt, normalize, streetFromAddress, validYearBuilt } = require("../scripts/sync-parcels");
 
 test("canonicalParcelId prefers full pnum over short PIN", () => {
   assert.equal(canonicalParcelId({ PIN: "51-826-104-00", pnum: "28-51-826-104-00" }), "28-51-826-104-00");
@@ -18,6 +18,27 @@ test("normalize writes canonical parcel ids and GeoJSON geometry", () => {
   assert.equal(feature.properties.parcel_id, "28-51-826-104-00");
   assert.equal(feature.geometry.type, "Point");
   assert.equal(feature.properties.street_slug, "front-st");
+});
+
+test("validYearBuilt and normalize enrich year_built from city lookup when county RESYRBLT is empty", () => {
+  assert.equal(validYearBuilt(0), null);
+  assert.equal(validYearBuilt(1800), null);
+  assert.equal(validYearBuilt(9999), null);
+  assert.equal(validYearBuilt(1928), 1928);
+  assert.equal(extractYearBuilt({ resb_yearbuilt: 0, cib_yearbuilt: 1984 }), 1984);
+
+  const cityYears = new Map([["28-51-826-104-00", 1912]]);
+  const enriched = normalize(
+    { attributes: { pnum: "28-51-826-104-00", SITEADDRESS: "123 FRONT ST", RESYRBLT: null }, geometry: { x: -85.6, y: 44.7 } },
+    cityYears
+  );
+  assert.equal(enriched.properties.year_built, 1912);
+
+  const countyWins = normalize(
+    { attributes: { pnum: "28-51-826-104-00", SITEADDRESS: "123 FRONT ST", RESYRBLT: 2021 }, geometry: { x: -85.6, y: 44.7 } },
+    cityYears
+  );
+  assert.equal(countyWins.properties.year_built, 2021);
 });
 
 test("streetFromAddress strips unit, lot, and trailing condo numbers", () => {
