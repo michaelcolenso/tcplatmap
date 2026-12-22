@@ -22,7 +22,9 @@
     "data:build:pmtiles": "node scripts/build-map-data.js pmtiles",
     "data:build:search": "node scripts/build-map-data.js search",
     "data:validate:map": "node scripts/validate-map-data.js",
-    "data:upload:pmtiles": "bash scripts/upload-pmtiles.sh"
+    "data:upload:pmtiles": "bash scripts/upload-pmtiles.sh",
+    "alerts:send": "node scripts/send-auction-alerts.js",
+    "seo:indexnow": "node scripts/ping-indexnow.js"
   },
   "repository": {
     "type": "git",

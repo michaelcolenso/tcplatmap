@@ -252,3 +252,93 @@ test("handles immutable Headers returned by Cloudflare ASSETS.fetch without 500"
   assert.equal(res.status, 404);
   assert.equal(res.headers.get("x-content-type-options"), "nosniff");
 });
+
+test("/health reports sync_runs telemetry and /api/auctions.geojson returns GeoJSON points", async () => {
+  const { default: app } = await workerMod;
+  const recentIso = new Date().toISOString();
+  const DB = makeMockDb({
+    all: (sql) => {
+      if (sql.includes("FROM sync_runs")) {
+        return { results: [{ source: "sales", finished_at: recentIso, rows: 27900, status: "ok" }] };
+      }
+      if (sql.includes("FROM auctions a JOIN parcels p")) {
+        return {
+          results: [{
+            parcel_id: "28-02-310-058-00",
+            slug: "28-02-310-058-00-5319-w-mobile-trl",
+            address: "5319 W MOBILE TRL",
+            type: "tax",
+            sale_date: "2027-08-27",
+            min_bid: 6524,
+            status: "scheduled",
+            source_url: "https://www.tax-sale.info/listings/catalog/2852",
+            lat: 44.71,
+            lng: -85.64,
+          }],
+        };
+      }
+      return { results: [] };
+    },
+  });
+
+  const healthRes = await app.request("https://buildingtc.com/health", {}, { DB });
+  assert.equal(healthRes.status, 200);
+  const health = await healthRes.json();
+  assert.equal(health.ok, true);
+  assert.equal(health.stale, false);
+  assert.equal(health.syncs[0].source, "sales");
+
+  const geoRes = await app.request("https://buildingtc.com/api/auctions.geojson", {}, { DB });
+  assert.equal(geoRes.status, 200);
+  const geo = await geoRes.json();
+  assert.equal(geo.type, "FeatureCollection");
+  assert.equal(geo.features.length, 1);
+  assert.deepEqual(geo.features[0].geometry.coordinates, [-85.64, 44.71]);
+  assert.equal(geo.features[0].properties.pin, "28-02-310-058-00");
+});
+
+test("/parcel/:slug renders safe inline SVG mini-map and rejects malformed SVG path", async () => {
+  const { default: app } = await workerMod;
+  const makeParcelDb = (outline_svg) => makeMockDb({
+    first: () => ({
+      parcel_id: "28-51-746-001-00",
+      slug: "28-51-746-001-00-120-huron-st",
+      address: "120 HURON ST",
+      geometry_ref: "pmtiles:parcels",
+      outline_svg,
+      lat: 44.761,
+      lng: -85.612,
+      acreage: 0.223,
+      assessed_value: 159100,
+      tier: 1,
+      suppress_owner: 1,
+    }),
+  });
+
+  const okHtml = await (await app.request("https://buildingtc.com/parcel/28-51-746-001-00-120-huron-st", {}, { DB: makeParcelDb("M20 20L220 20L220 140L20 140Z") })).text();
+  assert.match(okHtml, /<svg viewBox="0 0 240 160"/);
+  assert.match(okHtml, /d="M20 20L220 20L220 140L20 140Z"/);
+
+  const badHtml = await (await app.request("https://buildingtc.com/parcel/28-51-746-001-00-120-huron-st", {}, { DB: makeParcelDb('M0 0" onload="alert(1)') })).text();
+  assert.doesNotMatch(badHtml, /onload=/);
+  assert.doesNotMatch(badHtml, /<svg viewBox/);
+});
+
+test("unsubscribe route and IndexNow key verification work", async () => {
+  const { default: app } = await workerMod;
+  let updatedToken = null;
+  const DB = makeMockDb({
+    run: (_sql, args) => {
+      updatedToken = args[0];
+      return { success: true };
+    },
+  });
+  const unsubRes = await app.request("https://buildingtc.com/api/auction-alerts/unsubscribe?token=abc-123", {}, { DB });
+  assert.equal(unsubRes.status, 200);
+  assert.equal(updatedToken, "abc-123");
+  assert.match(await unsubRes.text(), /You've been unsubscribed/);
+
+  const keyRes = await app.request("https://buildingtc.com/mykey123.txt", {}, { INDEXNOW_KEY: "mykey123" });
+  assert.equal(keyRes.status, 200);
+  assert.equal(await keyRes.text(), "mykey123");
+});

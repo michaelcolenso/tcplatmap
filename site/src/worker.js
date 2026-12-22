@@ -18,6 +18,13 @@ const CSP_HEADER = [
   "form-action 'self'",
 ].join("; ");
 
+const STALE_HOURS_BY_SOURCE = {
+  sales: 48,
+  auctions: 48,
+  parcels: 240,
+  neighbors: 240,
+};
+
 function siteUrl(env) {
   return String(env?.SITE_URL || DEFAULT_SITE_URL).replace(/\/+$/, "");
 }
@@ -47,6 +54,12 @@ function safeUrl(value) {
   return null;
 }
 
+function safeSvgPath(value) {
+  const s = String(value ?? "").trim();
+  if (!s || s.length > 4096) return null;
+  return /^[MLZ0-9\s.-]+$/.test(s) ? s : null;
+}
+
 export function normalizePin(value) {
   const digits = String(value ?? "").replace(/^PIN\s*/i, "").replace(/\D/g, "");
   if (!digits) return null;
@@ -71,7 +84,7 @@ function htmlPage(title, body, { description = "", canonical = "", extraHead = "
   const canonicalTag = canonical ? `<link rel="canonical" href="${escapeHtml(canonical)}">` : "";
   const ogTags = `<meta property="og:title" content="${escapeHtml(title)}">${description ? `<meta property="og:description" content="${escapeHtml(description)}">` : ""}${canonical ? `<meta property="og:url" content="${escapeHtml(canonical)}">` : ""}<meta property="og:type" content="website">`;
   const nav = (href, label, key) => `<a${activeNav === key ? ' class="active"' : ""} href="${href}">${label}</a>`;
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#17352f"><title>${escapeHtml(title)}</title>${metaDesc}${canonicalTag}${ogTags}<link rel="icon" href="/favicon.ico" sizes="any"><link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png"><link rel="apple-touch-icon" href="/apple-touch-icon.png">${extraHead}<style>:root{--ink:#17352f;--muted:#606d67;--paper:#fffdf8;--bg:#f4f2ec;--orange:#e56d3f;--line:#d9ddd5}*{box-sizing:border-box}body{font-family:"Avenir Next",Avenir,system-ui,sans-serif;margin:0;color:var(--ink);background:var(--bg);line-height:1.5}.mast{position:sticky;top:0;z-index:10;display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px 24px;background:#fffdfbf5;border-bottom:1px solid var(--line);backdrop-filter:blur(10px)}.brand{display:flex;align-items:center;gap:10px;color:var(--ink);text-decoration:none;font-weight:700;font-size:20px;letter-spacing:-.04em}.brand span{color:var(--orange)}.mast nav{display:flex;gap:20px}.mast nav a{color:var(--muted);text-decoration:none;font-size:14px;font-weight:600;padding-bottom:2px}.mast nav a:hover,.mast nav a.active{color:var(--ink);border-bottom:2px solid var(--orange)}.wrap{max-width:960px;margin:0 auto;padding:28px 20px 56px}a{color:#1d5f4e}.card{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:22px;margin:16px 0;box-shadow:0 8px 24px rgba(23,53,47,.06)}h1{margin:0 0 8px;font-size:clamp(26px,4vw,34px);line-height:1.15;letter-spacing:-.03em}h2{margin:0 0 12px;font-size:19px}table{border-collapse:collapse;width:100%;font-size:14px}th,td{border-bottom:1px solid #e6e8e2;text-align:left;padding:10px 8px;vertical-align:top}.table-wrap{overflow-x:auto}.muted{color:var(--muted)}.badge{display:inline-block;background:#fef1e4;color:#8a3d14;border-radius:999px;padding:3px 10px;font-size:12px;font-weight:600;text-transform:capitalize}.badge-done{background:#e9ece9;color:#4a5751}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}.parcel-link{display:block;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:#fff;text-decoration:none;font-weight:600}.parcel-link:hover{border-color:var(--orange)}.cta{display:inline-block;margin-top:8px;padding:10px 16px;background:var(--ink);color:#fff;text-decoration:none;border-radius:8px;font-size:14px;font-weight:600}.cta:hover{background:#234e45}.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin:14px 0}.fact{padding:12px;border:1px solid #e6e8e2;border-radius:8px;background:#fff}.fact dt{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}.fact dd{margin:4px 0 0;font-size:16px;font-weight:700}.alert-form{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.alert-form input[type=email]{flex:1 1 240px;padding:10px 12px;border:1px solid #bfc9c0;border-radius:8px;font:inherit}.alert-form button{padding:10px 18px;border:0;border-radius:8px;background:var(--ink);color:#fff;font:inherit;font-weight:600;cursor:pointer}.hp{position:absolute;left:-9999px;width:1px;height:1px;opacity:0}</style></head><body><header class="mast"><a class="brand" href="/">building<span>TC</span></a><nav aria-label="Primary navigation">${nav("/", "Map", "map")}${nav("/auctions", "Auctions", "auctions")}${nav("/about-data", "About", "about")}</nav></header><main class="wrap">${body}</main></body></html>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#17352f"><title>${escapeHtml(title)}</title>${metaDesc}${canonicalTag}${ogTags}<link rel="icon" href="/favicon.ico" sizes="any"><link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png"><link rel="apple-touch-icon" href="/apple-touch-icon.png">${extraHead}<style>:root{--ink:#17352f;--muted:#606d67;--paper:#fffdf8;--bg:#f4f2ec;--orange:#e56d3f;--line:#d9ddd5}*{box-sizing:border-box}body{font-family:"Avenir Next",Avenir,system-ui,sans-serif;margin:0;color:var(--ink);background:var(--bg);line-height:1.5}.mast{position:sticky;top:0;z-index:10;display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px 24px;background:#fffdfbf5;border-bottom:1px solid var(--line);backdrop-filter:blur(10px)}.brand{display:flex;align-items:center;gap:10px;color:var(--ink);text-decoration:none;font-weight:700;font-size:20px;letter-spacing:-.04em}.brand span{color:var(--orange)}.mast nav{display:flex;gap:20px}.mast nav a{color:var(--muted);text-decoration:none;font-size:14px;font-weight:600;padding-bottom:2px}.mast nav a:hover,.mast nav a.active{color:var(--ink);border-bottom:2px solid var(--orange)}.wrap{max-width:960px;margin:0 auto;padding:28px 20px 56px}a{color:#1d5f4e}.card{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:22px;margin:16px 0;box-shadow:0 8px 24px rgba(23,53,47,.06)}h1{margin:0 0 8px;font-size:clamp(26px,4vw,34px);line-height:1.15;letter-spacing:-.03em}h2{margin:0 0 12px;font-size:19px}table{border-collapse:collapse;width:100%;font-size:14px}th,td{border-bottom:1px solid #e6e8e2;text-align:left;padding:10px 8px;vertical-align:top}.table-wrap{overflow-x:auto}.muted{color:var(--muted)}.badge{display:inline-block;background:#fef1e4;color:#8a3d14;border-radius:999px;padding:3px 10px;font-size:12px;font-weight:600;text-transform:capitalize}.badge-done{background:#e9ece9;color:#4a5751}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}.parcel-link{display:block;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:#fff;text-decoration:none;font-weight:600}.parcel-link:hover{border-color:var(--orange)}.cta{display:inline-block;margin-top:8px;padding:10px 16px;background:var(--ink);color:#fff;text-decoration:none;border-radius:8px;font-size:14px;font-weight:600}.cta:hover{background:#234e45}.hero-grid{display:grid;grid-template-columns:1fr auto;gap:20px;align-items:center}@media(max-width:640px){.hero-grid{grid-template-columns:1fr}}.minimap{width:240px;max-width:100%;border:1px solid var(--line);border-radius:10px;background:#f0f3ef;padding:10px;text-align:center}.minimap svg{display:block;width:100%;height:auto}.minimap figcaption{margin-top:6px;font-size:11px;color:var(--muted)}.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin:14px 0}.fact{padding:12px;border:1px solid #e6e8e2;border-radius:8px;background:#fff}.fact dt{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}.fact dd{margin:4px 0 0;font-size:16px;font-weight:700}.alert-form{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.alert-form input[type=email]{flex:1 1 240px;padding:10px 12px;border:1px solid #bfc9c0;border-radius:8px;font:inherit}.alert-form button{padding:10px 18px;border:0;border-radius:8px;background:var(--ink);color:#fff;font:inherit;font-weight:600;cursor:pointer}.hp{position:absolute;left:-9999px;width:1px;height:1px;opacity:0}</style></head><body><header class="mast"><a class="brand" href="/">building<span>TC</span></a><nav aria-label="Primary navigation">${nav("/", "Map", "map")}${nav("/auctions", "Auctions", "auctions")}${nav("/about-data", "About", "about")}</nav></header><main class="wrap">${body}</main></body></html>`;
 }
 
 function xml(c, body) {
@@ -123,7 +136,27 @@ app.get("/index.html", (c) => c.redirect("/", 301));
 app.get("/map-v2", (c) => c.redirect("/", 301));
 app.get("/map-v2/", (c) => c.redirect("/", 301));
 
-app.get("/health", (c) => c.json({ ok: true, site: "buildingtc.com" }));
+app.get("/health", async (c) => {
+  let syncs = [];
+  let stale = false;
+  if (c.env?.DB) {
+    try {
+      const rows = await c.env.DB.prepare(
+        "SELECT s.source, s.finished_at, s.rows, s.status FROM sync_runs s INNER JOIN (SELECT source, MAX(id) AS max_id FROM sync_runs GROUP BY source) latest ON s.id = latest.max_id ORDER BY s.source"
+      ).all();
+      const now = Date.now();
+      syncs = (rows.results ?? []).map((r) => {
+        const ts = Date.parse(String(r.finished_at || "").replace(" ", "T") + (String(r.finished_at || "").includes("T") ? "" : "Z"));
+        const ageHours = Number.isFinite(ts) ? +((now - ts) / 3600000).toFixed(1) : null;
+        const limit = STALE_HOURS_BY_SOURCE[r.source] ?? 168;
+        const isStale = ageHours != null ? ageHours > limit : false;
+        if (isStale || r.status !== "ok") stale = true;
+        return { source: r.source, finished_at: r.finished_at, rows: r.rows, status: r.status, age_hours: ageHours, stale: isStale };
+      });
+    } catch {}
+  }
+  return c.json({ ok: true, site: "buildingtc.com", stale, syncs }, 200, { "cache-control": "no-store" });
+});
 
 app.get("/about-data", (c) => {
   const base = siteUrl(c.env);
@@ -168,6 +201,40 @@ app.get("/api/sales/:pin", async (c) => {
   return c.json({ pnum, records }, 200, { "cache-control": "public, max-age=300, s-maxage=3600" });
 });
 
+app.get("/api/auctions.geojson", async (c) => {
+  if (!c.env?.DB) {
+    return c.json({ type: "FeatureCollection", features: [] }, 200, { "cache-control": "public, max-age=300, s-maxage=3600" });
+  }
+  const todayIso = new Date().toISOString().slice(0, 10);
+  try {
+    const rows = await c.env.DB.prepare(
+      "SELECT a.parcel_id, a.type, a.sale_date, a.min_bid, a.status, a.source_url, p.slug, p.address, p.lat, p.lng FROM auctions a JOIN parcels p ON p.parcel_id = a.parcel_id WHERE p.lat IS NOT NULL AND p.lng IS NOT NULL ORDER BY a.sale_date DESC LIMIT 500"
+    ).all();
+    const features = (rows.results ?? []).map((r) => {
+      const effectiveStatus = r.status === "scheduled" && r.sale_date && r.sale_date < todayIso ? "completed" : r.status;
+      return {
+        type: "Feature",
+        geometry: { type: "Point", coordinates: [Number(r.lng), Number(r.lat)] },
+        properties: {
+          pin: r.parcel_id,
+          slug: r.slug,
+          address: r.address || r.parcel_id,
+          type: r.type,
+          sale_date: r.sale_date,
+          min_bid: r.min_bid,
+          status: effectiveStatus,
+        },
+      };
+    });
+    return c.json({ type: "FeatureCollection", features }, 200, {
+      "content-type": "application/geo+json; charset=utf-8",
+      "cache-control": "public, max-age=300, s-maxage=3600",
+    });
+  } catch {
+    return c.json({ type: "FeatureCollection", features: [] }, 200, { "cache-control": "public, max-age=60" });
+  }
+});
+
 app.on("HEAD", "/map-data/parcels.pmtiles", async (c) => {
   if (!c.env?.GEOMETRY) return c.json({ error: "r2_binding_unavailable" }, 503);
   const head = await c.env.GEOMETRY.head("parcels.pmtiles");
@@ -186,8 +253,6 @@ app.on("HEAD", "/map-data/parcels.pmtiles", async (c) => {
 app.get("/map-data/parcels.pmtiles", async (c) => {
   if (!c.env?.GEOMETRY) return c.json({ error: "r2_binding_unavailable" }, 503);
   const object = await c.env.GEOMETRY.get("parcels.pmtiles", {
-    // R2 accepts a Headers object (or a parsed R2Range), not the raw Range
-    // header string. Passing the request headers also preserves suffix ranges.
     range: c.req.raw.headers,
   });
   if (!object) return c.json({ error: "pmtiles_not_loaded" }, 404);
@@ -263,10 +328,33 @@ app.post("/api/auction-alerts", async (c) => {
     return c.text("Invalid email", 400);
   }
   if (!c.env?.DB) return c.text("D1 binding unavailable", 503);
-  await c.env.DB.prepare("INSERT OR IGNORE INTO auction_alerts (email) VALUES (?)").bind(email).run();
+
+  const token = typeof crypto?.randomUUID === "function" ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  try {
+    await c.env.DB.prepare(
+      "INSERT INTO auction_alerts (email, unsubscribe_token) VALUES (?, ?) ON CONFLICT(email) DO UPDATE SET unsubscribed_at = NULL, unsubscribe_token = COALESCE(auction_alerts.unsubscribe_token, excluded.unsubscribe_token)"
+    ).bind(email, token).run();
+  } catch {
+    await c.env.DB.prepare("INSERT OR IGNORE INTO auction_alerts (email) VALUES (?)").bind(email).run();
+  }
   return c.html(
-    htmlPage("Auction alerts | buildingTC.com", `<div class="card"><h1>You're on the list.</h1><p>We'll notify <strong>${escapeHtml(email)}</strong> when automated Grand Traverse County auction alerts launch.</p><p><a href="/auctions">← Back to auctions</a></p></div>`, {
+    htmlPage("Auction alerts | buildingTC.com", `<div class="card"><h1>You're on the list.</h1><p>We'll notify <strong>${escapeHtml(email)}</strong> when new Grand Traverse County foreclosure or tax-sale listings are posted.</p><p><a href="/auctions">← Back to auctions</a></p></div>`, {
       activeNav: "auctions",
+    })
+  );
+});
+
+app.get("/api/auction-alerts/unsubscribe", async (c) => {
+  const token = String(c.req.query("token") || "").trim();
+  if (!token || token.length > 128) return c.text("Invalid unsubscribe token", 400);
+  if (!c.env?.DB) return c.text("D1 binding unavailable", 503);
+  try {
+    await c.env.DB.prepare("UPDATE auction_alerts SET unsubscribed_at = CURRENT_TIMESTAMP WHERE unsubscribe_token = ?").bind(token).run();
+  } catch {}
+  return c.html(
+    htmlPage("Unsubscribed | buildingTC.com", `<div class="card"><h1>You've been unsubscribed.</h1><p>You will no longer receive Grand Traverse County auction alert emails from buildingTC.com.</p><p><a href="/auctions">← Back to auctions</a></p></div>`, {
+      activeNav: "auctions",
+      extraHead: `<meta name="robots" content="noindex,nofollow">`,
     })
   );
 });
@@ -330,6 +418,11 @@ app.get("/parcel/:slug", async (c) => {
   const robots = indexable ? "index,follow" : "noindex,follow";
   const canonical = `${base}${parcelPath(parcel)}`;
   const displayName = parcel.address || parcel.parcel_id;
+  const svgPath = safeSvgPath(parcel.outline_svg);
+
+  const miniMap = svgPath
+    ? `<figure class="minimap"><svg viewBox="0 0 240 160" role="img" aria-label="Parcel outline for ${escapeHtml(displayName)}"><rect width="240" height="160" rx="6" fill="#edf1ec"/><path d="${svgPath}" fill="#2b6a5a" fill-opacity="0.22" stroke="#17352f" stroke-width="2.5" stroke-linejoin="round"/><text x="224" y="22" font-size="11" font-weight="700" text-anchor="end" fill="#606d67">N ↑</text></svg><figcaption>${parcel.acreage != null ? `${Number(parcel.acreage).toFixed(2)} acres` : "Parcel footprint"}${parcel.lat != null && parcel.lng != null ? ` · ${Number(parcel.lat).toFixed(4)}, ${Number(parcel.lng).toFixed(4)}` : ""}</figcaption></figure>`
+    : "";
 
   const salesRows = (sales.results ?? [])
     .map((sale) => `<tr><td>${escapeHtml(sale.sale_date ?? "")}</td><td>${sale.price == null ? "" : `$${Number(sale.price).toLocaleString()}`}</td><td>${escapeHtml(sale.instrument ?? "")}</td><td>${escapeHtml(sale.buyer ?? "")}</td><td>${escapeHtml(sale.seller ?? "")}</td></tr>`)
@@ -367,14 +460,19 @@ app.get("/parcel/:slug", async (c) => {
   const body = `<h1>${escapeHtml(displayName)}</h1>
     <p class="muted">Grand Traverse County parcel ${escapeHtml(parcel.parcel_id)}</p>
     <div class="card">
-      <dl class="facts">
-        <div class="fact"><dt>Parcel ID</dt><dd>${escapeHtml(parcel.parcel_id)}</dd></div>
-        <div class="fact"><dt>Assessed value</dt><dd>${parcel.assessed_value == null ? "Unknown" : `$${Number(parcel.assessed_value).toLocaleString()}`}</dd></div>
-        <div class="fact"><dt>Lot size</dt><dd>${parcel.acreage == null ? "Unknown" : `${Number(parcel.acreage).toFixed(2)} acres`}</dd></div>
-        ${showOwner ? `<div class="fact"><dt>Owner</dt><dd>${escapeHtml(parcel.owner_name)}</dd></div>` : ""}
-      </dl>
-      <p><a class="cta" href="/?parcel=${encodeURIComponent(parcel.parcel_id)}">Inspect on interactive map →</a></p>
-      ${hubLinks ? `<p>${hubLinks}</p>` : ""}
+      <div class="hero-grid">
+        <div>
+          <dl class="facts">
+            <div class="fact"><dt>Parcel ID</dt><dd>${escapeHtml(parcel.parcel_id)}</dd></div>
+            <div class="fact"><dt>Assessed value</dt><dd>${parcel.assessed_value == null ? "Unknown" : `$${Number(parcel.assessed_value).toLocaleString()}`}</dd></div>
+            <div class="fact"><dt>Lot size</dt><dd>${parcel.acreage == null ? "Unknown" : `${Number(parcel.acreage).toFixed(2)} acres`}</dd></div>
+            ${showOwner ? `<div class="fact"><dt>Owner</dt><dd>${escapeHtml(parcel.owner_name)}</dd></div>` : ""}
+          </dl>
+          <p><a class="cta" href="/?parcel=${encodeURIComponent(parcel.parcel_id)}">Inspect on interactive map →</a></p>
+          ${hubLinks ? `<p>${hubLinks}</p>` : ""}
+        </div>
+        ${miniMap}
+      </div>
     </div>
     <div class="card"><h2>Sales history</h2><div class="table-wrap"><table><thead><tr><th>Date</th><th>Price</th><th>Instrument</th><th>Buyer</th><th>Seller</th></tr></thead><tbody>${salesRows}</tbody></table></div></div>
     ${neighborSection}
@@ -438,7 +536,7 @@ app.get("/auctions", async (c) => {
     const effectiveStatus = a.status === "scheduled" && a.sale_date && a.sale_date < todayIso ? "completed" : a.status;
     const badgeClass = effectiveStatus === "completed" ? "badge badge-done" : "badge";
     const parcelCell = a.parcel_id
-      ? `<a href="/parcel/${encodeURIComponent(a.parcel_id)}">${escapeHtml(a.parcel_id)}</a>`
+      ? `<a href="/parcel/${encodeURIComponent(a.parcel_id)}">${escapeHtml(a.parcel_id)}</a> · <a href="/?parcel=${encodeURIComponent(a.parcel_id)}&amp;view=auctions">Map</a>`
       : `<span class="muted">Summary PDF</span>`;
     const href = safeUrl(a.source_url);
     const linkCell = href
@@ -448,6 +546,7 @@ app.get("/auctions", async (c) => {
   }).join("") || `<tr><td colspan="6" class="muted">No auction records loaded yet.</td></tr>`;
 
   const body = `<h1>Grand Traverse foreclosure &amp; tax auctions</h1>
+    <p><a class="cta" href="/?view=auctions">View auction parcels on interactive map →</a></p>
     <div class="card">
       <h2>Get notified about upcoming auctions</h2>
       <form class="alert-form" method="post" action="/api/auction-alerts">
@@ -456,7 +555,7 @@ app.get("/auctions", async (c) => {
         <input class="hp" type="text" name="company" tabindex="-1" autocomplete="off" aria-hidden="true">
         <button type="submit">Notify me</button>
       </form>
-      <p class="muted">Join the waitlist for email alerts when new Grand Traverse County foreclosure and tax-sale listings are posted.</p>
+      <p class="muted">Receive email digests whenever new upcoming Grand Traverse County foreclosure or tax-sale listings appear.</p>
     </div>
     <div class="card">
       <div class="table-wrap">
@@ -476,6 +575,14 @@ app.get("/auctions", async (c) => {
     200,
     { "cache-control": "public, s-maxage=3600" }
   );
+});
+
+app.get("/:keyFile", async (c, next) => {
+  const expectedKey = String(c.env?.INDEXNOW_KEY || "").trim();
+  if (expectedKey && c.req.param("keyFile") === `${expectedKey}.txt`) {
+    return c.text(expectedKey, 200, { "cache-control": "public, max-age=86400" });
+  }
+  return next();
 });
 
 app.get("*", asset);

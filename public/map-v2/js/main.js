@@ -1,8 +1,8 @@
 import * as maplibregl from "/vendor/maplibre/maplibre-gl.mjs";
-import { rankSearch, readUrl, sortSalesNewest, writeUrl } from "./utils.js";
+import { dedupeFeaturesByPin, monthsAgoYm, rankSearch, readUrl, sortSalesNewest, writeUrl } from "./utils.js";
 
 const $ = (s) => document.querySelector(s);
-const state = { ...readUrl(), selected: null, hovered: null };
+const state = { ...readUrl(), selected: null, hovered: null, stacked: [] };
 const { Protocol } = window.pmtiles;
 const protocol = new Protocol();
 maplibregl.addProtocol("pmtiles", protocol.tile);
@@ -23,6 +23,7 @@ map.addControl(new maplibregl.AttributionControl({ compact: true }), "bottom-rig
 
 let searchRows = [];
 let searchPromise = null;
+let auctionsLoaded = false;
 let salesRequest = 0;
 let parcelsLoaded = false;
 let parcelsFailed = false;
@@ -36,12 +37,28 @@ const colors = {
   other: "#c0a34d",
 };
 const land = ["match", ["get", "class"], ...Object.entries(colors).flat(), "#999"];
-const year = ["step", ["coalesce", ["get", "year_built"], 0], "#d6d7d9", 1900, "#6f4e7c", 1930, "#875d8a", 1960, "#ab7890", 1990, "#d59a82", 2010, "#f0c56a"];
+const year = ["step", ["coalesce", ["get", "year_built"], 0], "#d6d7d9", 1850, "#6f4e7c", 1900, "#7f5887", 1930, "#97688d", 1960, "#b87e8a", 1990, "#d99d7a", 2010, "#f0c56a"];
 const assessed = [
   "case",
   ["<=", ["coalesce", ["get", "assessed"], 0], 0],
   "#d6d7d9",
   ["interpolate", ["linear"], ["get", "assessed"], 1, "#eff6f4", 50000, "#b8ded5", 100000, "#69b9ac", 200000, "#23867e", 500000, "#084c61"],
+];
+const recentSales = [
+  "step",
+  ["coalesce", ["get", "last_sale_ym"], 0],
+  "#d6d7d9",
+  1, "#b8c7c4",
+  monthsAgoYm(60), "#69a68b",
+  monthsAgoYm(36), "#e5963e",
+  monthsAgoYm(12), "#d94f2a",
+];
+const auctionsFill = [
+  "match",
+  ["coalesce", ["get", "auction_status"], ""],
+  "scheduled", "#d63b2a",
+  "completed", "#c98a2e",
+  "#d6d7d9",
 ];
 
 function showStatus(text) {
@@ -56,6 +73,10 @@ function hideStatus() {
 
 function updateZoomHint() {
   if (parcelsFailed || !parcelsLoaded) return;
+  if (state.view === "auctions") {
+    hideStatus();
+    return;
+  }
   if (map.getZoom() < PARCEL_MINZOOM) {
     showStatus("Zoom in to inspect individual parcels.");
   } else {
@@ -67,18 +88,74 @@ function fillExpression() {
   if (state.view === "land-use") return land;
   if (state.view === "assessed-value") return assessed;
   if (state.view === "year-built") return year;
+  if (state.view === "recent-sales") return recentSales;
+  if (state.view === "auctions") return auctionsFill;
   return "#63818a";
 }
 
-function syncLayers() {
-  if (!map.getLayer("parcel-fill")) return;
-  map.setPaintProperty("parcel-fill", "fill-color", fillExpression());
-  map.setPaintProperty("parcel-fill", "fill-opacity", [
+function fillOpacityExpression() {
+  if (state.view === "auctions") {
+    return [
+      "case",
+      ["boolean", ["feature-state", "selected"], false], 0.78,
+      ["!=", ["coalesce", ["get", "auction_status"], ""], ""], 0.72,
+      0.08,
+    ];
+  }
+  return [
     "case",
-    ["boolean", ["feature-state", "selected"], false],
-    0.7,
+    ["boolean", ["feature-state", "selected"], false], 0.7,
     state.view === "parcels" ? 0.08 : 0.58,
-  ]);
+  ];
+}
+
+async function ensureAuctionPoints() {
+  if (auctionsLoaded || !map.isStyleLoaded()) return;
+  auctionsLoaded = true;
+  try {
+    const r = await fetch("/api/auctions.geojson");
+    if (!r.ok) return;
+    const data = await r.json();
+    if (!map.getSource("auction-points")) {
+      map.addSource("auction-points", { type: "geojson", data });
+      map.addLayer({
+        id: "auction-dots",
+        type: "circle",
+        source: "auction-points",
+        layout: { visibility: state.view === "auctions" ? "visible" : "none" },
+        paint: {
+          "circle-radius": ["interpolate", ["linear"], ["zoom"], 10, 5, 15, 9],
+          "circle-color": ["match", ["get", "status"], "scheduled", "#d63b2a", "#c98a2e"],
+          "circle-stroke-color": "#fffdf8",
+          "circle-stroke-width": 2,
+        },
+      });
+      map.on("click", "auction-dots", (e) => {
+        const f = e.features?.[0];
+        if (!f) return;
+        const [lng, lat] = f.geometry.coordinates;
+        goTo({ pin: f.properties.pin, lng, lat });
+      });
+      map.on("mouseenter", "auction-dots", () => { map.getCanvas().style.cursor = "pointer"; });
+      map.on("mouseleave", "auction-dots", () => { map.getCanvas().style.cursor = ""; });
+    }
+  } catch {
+    auctionsLoaded = false;
+  }
+}
+
+function syncLayers() {
+  if (map.getLayer("parcel-fill")) {
+    map.setPaintProperty("parcel-fill", "fill-color", fillExpression());
+    map.setPaintProperty("parcel-fill", "fill-opacity", fillOpacityExpression());
+  }
+  if (state.view === "auctions") {
+    ensureAuctionPoints();
+  }
+  if (map.getLayer("auction-dots")) {
+    map.setLayoutProperty("auction-dots", "visibility", state.view === "auctions" ? "visible" : "none");
+  }
+  updateZoomHint();
   renderLegend();
   syncUrl();
 }
@@ -98,12 +175,7 @@ function addParcelLayers() {
     minzoom: PARCEL_MINZOOM,
     paint: {
       "fill-color": fillExpression(),
-      "fill-opacity": [
-        "case",
-        ["boolean", ["feature-state", "selected"], false],
-        0.7,
-        state.view === "parcels" ? 0.08 : 0.58,
-      ],
+      "fill-opacity": fillOpacityExpression(),
     },
   });
   map.addLayer({
@@ -115,23 +187,20 @@ function addParcelLayers() {
     paint: {
       "line-color": [
         "case",
-        ["boolean", ["feature-state", "selected"], false],
-        "#00bce4",
-        ["boolean", ["feature-state", "hover"], false],
-        "#087ea4",
+        ["boolean", ["feature-state", "selected"], false], "#00bce4",
+        ["boolean", ["feature-state", "hover"], false], "#087ea4",
         "#52656b",
       ],
       "line-width": [
         "case",
-        ["boolean", ["feature-state", "selected"], false],
-        3,
-        ["boolean", ["feature-state", "hover"], false],
-        1.6,
+        ["boolean", ["feature-state", "selected"], false], 3,
+        ["boolean", ["feature-state", "hover"], false], 1.6,
         ["interpolate", ["linear"], ["zoom"], PARCEL_MINZOOM, 0.25, 18, 1],
       ],
       "line-opacity": ["interpolate", ["linear"], ["zoom"], PARCEL_MINZOOM, 0.2, 15, 0.5, 18, 0.8],
     },
   });
+  if (state.view === "auctions") ensureAuctionPoints();
   restoreParcel();
 }
 
@@ -151,10 +220,12 @@ map.on("error", (e) => {
   }
 });
 
-function hit(point, touch = false) {
-  if (!map.getLayer("parcel-fill")) return null;
+function hitAll(point, touch = false) {
+  if (!map.getLayer("parcel-fill")) return [];
   const n = touch ? 12 : 3;
-  return map.queryRenderedFeatures([[point.x - n, point.y - n], [point.x + n, point.y + n]], { layers: ["parcel-fill"] })[0];
+  return dedupeFeaturesByPin(
+    map.queryRenderedFeatures([[point.x - n, point.y - n], [point.x + n, point.y + n]], { layers: ["parcel-fill"] })
+  );
 }
 
 function clearFeature(kind) {
@@ -165,12 +236,34 @@ function clearFeature(kind) {
   state[kind] = null;
 }
 
-function select(f, { push = true } = {}) {
+function renderUnitPicker(features, activePin) {
+  const el = $("#unit-picker");
+  if (!features || features.length <= 1) {
+    el.hidden = true;
+    el.innerHTML = "";
+    return;
+  }
+  el.hidden = false;
+  el.innerHTML = `<p class="eyebrow">Multiple units here (${features.length})</p><div class="unit-list">${features
+    .map((f, i) => {
+      const p = f.properties;
+      const active = p.pin === activePin ? ' aria-current="true"' : "";
+      return `<button type="button" data-unit="${i}"${active}><strong>${escapeHtml(p.address || p.pin)}</strong><small>${escapeHtml(p.pin)}</small></button>`;
+    })
+    .join("")}</div>`;
+  el.querySelectorAll("[data-unit]").forEach((btn, i) => {
+    btn.onclick = () => select(features[i], { push: true, stacked: features });
+  });
+}
+
+function select(f, { push = true, stacked = [] } = {}) {
   if (!f) return;
   clearFeature("selected");
   state.selected = f;
   state.parcel = f.properties.pin;
+  state.stacked = stacked;
   map.setFeatureState({ source: "parcels", sourceLayer: "parcels", id: f.id }, { selected: true });
+  renderUnitPicker(stacked, f.properties.pin);
   openPanel(f.properties);
   syncUrl(push);
 }
@@ -189,7 +282,11 @@ map.on("mouseleave", "parcel-fill", () => {
   clearFeature("hovered");
   map.getCanvas().style.cursor = "";
 });
-map.on("click", (e) => select(hit(e.point, e.originalEvent.pointerType === "touch")));
+map.on("click", (e) => {
+  if (map.getLayer("auction-dots") && map.queryRenderedFeatures(e.point, { layers: ["auction-dots"] }).length) return;
+  const hits = hitAll(e.point, e.originalEvent.pointerType === "touch");
+  if (hits.length) select(hits[0], { push: true, stacked: hits });
+});
 
 const money = (v) => (Number(v) ? new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(v) : "Unknown");
 const escapeHtml = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -201,9 +298,13 @@ function openPanel(p) {
     padding: { right: innerWidth > 700 ? 390 : 0, bottom: innerWidth <= 700 ? innerHeight * 0.4 : 0 },
     duration: matchMedia("(prefers-reduced-motion:reduce)").matches ? 0 : 300,
   });
+  const auctionBadge = p.auction_status
+    ? `<p class="auction-flag"><strong>Auction (${escapeHtml(p.auction_status)})</strong> · <a href="/auctions">View county auction table ↗</a></p>`
+    : "";
   $("#parcel").innerHTML = `
     <h2 id="parcel-heading">${escapeHtml(p.address || "Unknown address")}</h2>
     <div class="pin">Parcel ${escapeHtml(p.pin)} · <a class="record-link" href="/parcel/${encodeURIComponent(p.pin)}">Full record ↗</a></div>
+    ${auctionBadge}
     <dl class="facts">
       ${fact("Property class", p.classdesc || p.class)}
       ${fact("Assessed value", money(p.assessed))}
@@ -238,6 +339,8 @@ async function loadSales(pin) {
 function closePanel(push = true) {
   clearFeature("selected");
   state.parcel = "";
+  state.stacked = [];
+  renderUnitPicker([], "");
   $("#panel").hidden = true;
   $("#panel").classList.remove("expanded");
   map.easeTo({ padding: { right: 0, bottom: 0 } });
@@ -360,6 +463,19 @@ function renderLegend() {
     l.innerHTML = "Assessed-value bands: gray = exempt/no data · under $50k · $50–100k · $100–200k · $200–500k · $500k+";
   } else if (state.view === "year-built") {
     l.innerHTML = "Traverse City parcels · Gray = outside city or unknown · Pre-1900 · 1900–1929 · 1930–1959 · 1960–1989 · 1990–2009 · 2010–present";
+  } else if (state.view === "recent-sales") {
+    l.innerHTML = [
+      ["#d94f2a", "Last 12 months"],
+      ["#e5963e", "1–3 years"],
+      ["#69a68b", "3–5 years"],
+      ["#b8c7c4", "5+ years"],
+      ["#d6d7d9", "No city sale recorded"],
+    ].map(([c, label]) => `<div class="legend-row"><i class="swatch" style="background:${c}"></i>${label}</div>`).join("");
+  } else if (state.view === "auctions") {
+    l.innerHTML = [
+      ["#d63b2a", "Scheduled tax/foreclosure lot"],
+      ["#c98a2e", "Completed / recent lot"],
+    ].map(([c, label]) => `<div class="legend-row"><i class="swatch" style="background:${c}"></i>${label}</div>`).join("") + `<p style="margin:6px 0 0"><a href="/auctions">Open full auction list ↗</a></p>`;
   } else {
     l.innerHTML = "Neutral parcel boundaries; zoom in to inspect.";
   }

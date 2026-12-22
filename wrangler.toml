@@ -22,10 +22,6 @@ database_name = "tcplatmap"
 database_id = "4d486555-c42b-4ccf-9ef9-ca371b1b452f"
 migrations_dir = "migrations"
 
-[[kv_namespaces]]
-binding = "CACHE"
-id = "d66d4882ac6c4835809efb9a65443293"
-
 [[r2_buckets]]
 binding = "GEOMETRY"
 bucket_name = "tcplatmap-geometry"

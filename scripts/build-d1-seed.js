@@ -2,12 +2,14 @@
 
 const fs = require("fs");
 const path = require("path");
+const { centroidOf, computeParcelNeighbors, geometryToSvgPath } = require("./lib/geometry-utils");
 
 const PARCELS_PATH = path.resolve(process.env.PARCELS_SYNC_OUT || "data/parcels-sync.geojson");
 const SALES_PATH = path.resolve(process.env.SALES_SYNC_OUT || "data/sales-sync.json");
 const AUCTIONS_PATH = path.resolve(process.env.AUCTIONS_SYNC_OUT || "data/auctions-sync.json");
 const OUT_DIR = path.resolve(process.env.D1_SEED_OUT_DIR || "data/seed");
 const BATCH_SIZE = Number(process.env.D1_SEED_BATCH_SIZE) || 300;
+const NEIGHBOR_BATCH_SIZE = Number(process.env.D1_NEIGHBOR_BATCH_SIZE) || 500;
 const GEOMETRY_REF = "pmtiles:parcels";
 
 function sqlStr(value) {
@@ -27,29 +29,33 @@ function batches(rows, size) {
   return out;
 }
 
-function buildParcelsSqlFromFeatures(features = [], batchSize = BATCH_SIZE) {
-  // Deduplicate by exact parcel_id (preserving distinct case-sensitive IDs) and
-  // guarantee unique slugs across all emitted rows.
+function syncRunSql(source, rowCount) {
+  return `INSERT INTO sync_runs (source, started_at, finished_at, rows, status, error) VALUES (${sqlStr(source)}, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, ${sqlNum(rowCount)}, 'ok', NULL);`;
+}
+
+function deduplicateFeatures(features = []) {
   const byId = new Map();
   for (const f of features) {
     const p = f?.properties;
     if (!p?.parcel_id) continue;
     const id = String(p.parcel_id).trim();
     if (!id) continue;
-    const candidate = {
-      ...p,
-      parcel_id: id,
-      geometry_ref: f.geometry ? GEOMETRY_REF : null,
-    };
     const prev = byId.get(id);
-    if (!prev || (!prev.geometry_ref && candidate.geometry_ref) || (!prev.address && candidate.address)) {
-      byId.set(id, candidate);
+    if (!prev || (!prev.geometry && f.geometry) || (!prev.properties.address && p.address)) {
+      byId.set(id, { ...f, properties: { ...p, parcel_id: id } });
     }
   }
+  return [...byId.values()];
+}
 
+function buildParcelsSqlFromFeatures(features = [], batchSize = BATCH_SIZE) {
+  // Deduplicate by exact parcel_id (preserving distinct case-sensitive IDs) and
+  // guarantee unique slugs across all emitted rows.
+  const uniqueFeatures = deduplicateFeatures(features);
   const seenSlugs = new Set();
   const rows = [];
-  for (const p of byId.values()) {
+  for (const f of uniqueFeatures) {
+    const p = f.properties;
     const baseSlug = String(p.slug || p.parcel_id.toLowerCase()).trim();
     let slug = baseSlug;
     let n = 2;
@@ -57,18 +63,30 @@ function buildParcelsSqlFromFeatures(features = [], batchSize = BATCH_SIZE) {
       slug = `${baseSlug}-${n++}`;
     }
     seenSlugs.add(slug);
-    rows.push({ ...p, slug });
+    const center = f.geometry ? centroidOf(f.geometry) : null;
+    rows.push({
+      ...p,
+      slug,
+      geometry_ref: f.geometry ? GEOMETRY_REF : null,
+      outline_svg: f.geometry ? geometryToSvgPath(f.geometry) : null,
+      lat: center ? center.lat : null,
+      lng: center ? center.lng : null,
+    });
   }
   if (!rows.length) return "";
 
   const columns = [
-    "parcel_id", "slug", "address", "geometry_ref", "acreage", "assessed_value",
-    "owner_name", "suppress_owner", "street_name", "street_slug", "plat_name", "plat_slug", "tier",
+    "parcel_id", "slug", "address", "geometry_ref", "outline_svg", "lat", "lng",
+    "acreage", "assessed_value", "owner_name", "suppress_owner",
+    "street_name", "street_slug", "plat_name", "plat_slug", "tier",
   ];
   const updateSet = [
     "slug = excluded.slug",
     "address = excluded.address",
     "geometry_ref = excluded.geometry_ref",
+    "outline_svg = excluded.outline_svg",
+    "lat = excluded.lat",
+    "lng = excluded.lng",
     "acreage = excluded.acreage",
     "assessed_value = excluded.assessed_value",
     "owner_name = excluded.owner_name",
@@ -96,6 +114,9 @@ function buildParcelsSqlFromFeatures(features = [], batchSize = BATCH_SIZE) {
       sqlStr(p.slug),
       sqlStr(p.address),
       sqlStr(p.geometry_ref),
+      sqlStr(p.outline_svg),
+      sqlNum(p.lat),
+      sqlNum(p.lng),
       sqlNum(p.acreage),
       sqlNum(p.assessed_value),
       sqlStr(p.owner_name),
@@ -109,7 +130,18 @@ function buildParcelsSqlFromFeatures(features = [], batchSize = BATCH_SIZE) {
     const upsertSql = `INSERT INTO parcels (${columns.join(",")}) VALUES\n${values}\nON CONFLICT(parcel_id) DO UPDATE SET ${updateSet};`;
     return `${parkSql}\n${upsertSql}`;
   });
-  return statements.join("\n");
+  return [...statements, syncRunSql("parcels", rows.length)].join("\n");
+}
+
+function buildNeighborsSqlFromFeatures(features = [], batchSize = NEIGHBOR_BATCH_SIZE) {
+  const uniqueFeatures = deduplicateFeatures(features);
+  const edges = computeParcelNeighbors(uniqueFeatures, { maxNeighbors: 6 });
+  if (!edges.length) return "";
+  const statements = batches(edges, batchSize).map((batch) => {
+    const values = batch.map((e) => `(${sqlStr(e.parcel_id)},${sqlStr(e.neighbor_parcel_id)},${sqlStr(e.relation)})`).join(",\n");
+    return `INSERT OR IGNORE INTO parcel_neighbors (parcel_id,neighbor_parcel_id,relation) VALUES\n${values};`;
+  });
+  return ["DELETE FROM parcel_neighbors;", ...statements, syncRunSql("neighbors", edges.length)].join("\n");
 }
 
 function buildSalesSqlFromRows(inputRows = [], batchSize = BATCH_SIZE) {
@@ -130,7 +162,7 @@ function buildSalesSqlFromRows(inputRows = [], batchSize = BATCH_SIZE) {
     ].join(",")})`).join(",\n");
     return `INSERT INTO sales (${columns.join(",")}) VALUES\n${values};`;
   });
-  return ["DELETE FROM sales;", ...statements].join("\n");
+  return ["DELETE FROM sales;", ...statements, syncRunSql("sales", rows.length)].join("\n");
 }
 
 function buildAuctionsSqlFromRows(inputRows = [], batchSize = BATCH_SIZE) {
@@ -150,13 +182,13 @@ function buildAuctionsSqlFromRows(inputRows = [], batchSize = BATCH_SIZE) {
     ].join(",")})`).join(",\n");
     return `INSERT INTO auctions (${columns.join(",")}) VALUES\n${values};`;
   });
-  return ["DELETE FROM auctions;", ...statements].join("\n");
+  return ["DELETE FROM auctions;", ...statements, syncRunSql("auctions", rows.length)].join("\n");
 }
 
-function buildParcelsSql() {
-  if (!fs.existsSync(PARCELS_PATH)) return "";
+function readParcelFeatures() {
+  if (!fs.existsSync(PARCELS_PATH)) return null;
   const { features } = JSON.parse(fs.readFileSync(PARCELS_PATH, "utf8"));
-  return buildParcelsSqlFromFeatures(features);
+  return Array.isArray(features) ? features : null;
 }
 
 function buildSalesSql() {
@@ -173,7 +205,13 @@ function buildAuctionsSql() {
 
 function main() {
   fs.mkdirSync(OUT_DIR, { recursive: true });
-  const files = { "parcels.sql": buildParcelsSql(), "sales.sql": buildSalesSql(), "auctions.sql": buildAuctionsSql() };
+  const parcelFeatures = readParcelFeatures();
+  const files = {
+    "parcels.sql": parcelFeatures ? buildParcelsSqlFromFeatures(parcelFeatures) : "",
+    "neighbors.sql": parcelFeatures ? buildNeighborsSqlFromFeatures(parcelFeatures) : "",
+    "sales.sql": buildSalesSql(),
+    "auctions.sql": buildAuctionsSql(),
+  };
   for (const [name, sql] of Object.entries(files)) {
     if (!sql) continue;
     fs.writeFileSync(path.join(OUT_DIR, name), sql);
@@ -186,6 +224,8 @@ if (require.main === module) main();
 module.exports = {
   GEOMETRY_REF,
   buildAuctionsSqlFromRows,
+  buildNeighborsSqlFromFeatures,
   buildParcelsSqlFromFeatures,
   buildSalesSqlFromRows,
+  syncRunSql,
 };
