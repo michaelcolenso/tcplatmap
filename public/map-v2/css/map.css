@@ -58,7 +58,7 @@ button { cursor: pointer; color: inherit; }
 .map-tools { position: absolute; z-index: 4; top: 96px; right: 24px; }
 .map-tools button { height: 42px; padding: 0 15px; background: #fffdf9; border: 1px solid #c9d0ca; box-shadow: 0 6px 18px #17352f16; font-size: 12px; font-weight: 700; }
 .map-tools button span { margin-right: 7px; color: var(--orange); font-size: 17px; }
-.layers { position: absolute; z-index: 6; right: 24px; top: 146px; width: 292px; padding: 18px; background: #fffdf9; border: 1px solid #cbd1cb; box-shadow: 0 16px 42px #17352f28; }
+.layers { position: absolute; z-index: 6; right: 24px; top: 146px; width: 292px; max-height: calc(100vh - 170px); overflow: auto; padding: 18px; background: #fffdf9; border: 1px solid #cbd1cb; box-shadow: 0 16px 42px #17352f28; }
 .layer-head { display: flex; justify-content: space-between; align-items: flex-start; padding: 2px 3px 12px; border-bottom: 1px solid #e2e5df; }
 .layer-head strong { font-size: 16px; }
 .layer-head button, .close { border: 0; background: transparent; font-size: 27px; line-height: 1; }
@@ -76,6 +76,14 @@ button { cursor: pointer; color: inherit; }
 .panel .pin { color: #7e8983; font-size: 11px; letter-spacing: .03em; }
 .panel .record-link { color: #1d5f4e; font-weight: 700; text-decoration: none; }
 .panel .record-link:hover { text-decoration: underline; }
+.unit-picker { margin: 0 0 18px; padding: 12px; background: #f4f2ec; border: 1px solid #d5dad3; }
+.unit-list { display: flex; flex-direction: column; gap: 6px; max-height: 168px; overflow: auto; margin-top: 8px; }
+.unit-list button { text-align: left; padding: 8px 10px; background: #fff; border: 1px solid #d5dad3; border-radius: 4px; }
+.unit-list button[aria-current="true"] { border-color: var(--orange); background: #fff6f1; }
+.unit-list strong { display: block; font-size: 12px; color: var(--ink); }
+.unit-list small { display: block; font-size: 10px; color: #7e8983; }
+.auction-flag { margin: 12px 0 0; padding: 10px 12px; background: #fef1e4; border-left: 3px solid #d63b2a; color: #7d2c15; font-size: 12px; }
+.auction-flag a { color: #7d2c15; font-weight: 700; }
 .facts { display: grid; grid-template-columns: 1fr 1fr; margin: 24px 0 18px; border-top: 1px solid #dce0da; border-left: 1px solid #dce0da; }
 .fact { min-height: 84px; padding: 15px; background: #fff; border-right: 1px solid #dce0da; border-bottom: 1px solid #dce0da; }
 .fact dt { color: #8a938e; font-size: 9px; letter-spacing: .1em; text-transform: uppercase; }

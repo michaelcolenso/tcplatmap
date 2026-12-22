@@ -16,6 +16,12 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Apply D1 migrations
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: d1 migrations apply tcplatmap --remote
       - name: Sync sales
         run: npm run sync:sales
         env:
@@ -36,8 +42,16 @@ jobs:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           command: d1 execute tcplatmap --remote --file=data/seed/auctions.sql
+      - name: Deliver auction alert digests (when RESEND_API_KEY is configured)
+        run: npm run alerts:send
+        env:
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          ALERTS_FROM_EMAIL: ${{ secrets.ALERTS_FROM_EMAIL }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
   sync-parcels-weekly:
+    needs: [sync-sales-auctions]
     if: github.event_name == 'workflow_dispatch' || github.event.schedule == '43 8 * * 0'
     runs-on: ubuntu-latest
     steps:
@@ -47,6 +61,12 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Apply D1 migrations
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: d1 migrations apply tcplatmap --remote
       - name: Install tippecanoe
         run: |
           sudo apt-get update
@@ -54,11 +74,15 @@ jobs:
           git clone --depth 1 --branch 2.78.0 https://github.com/felt/tippecanoe.git /tmp/tippecanoe
           make -C /tmp/tippecanoe -j"$(nproc)"
           sudo make -C /tmp/tippecanoe install
-      - name: Sync parcels
-        run: npm run sync:parcels
+      - name: Sync parcels, sales, and auctions for full PMTiles & D1 build
+        run: |
+          npm run sync:parcels
+          npm run sync:sales
+          npm run sync:auctions
         env:
           ARCGIS_PARCELS_URL: ${{ secrets.ARCGIS_PARCELS_URL }}
-      - name: Build D1 seed
+          ARCGIS_SALES_URL: ${{ secrets.ARCGIS_SALES_URL }}
+      - name: Build D1 seed (parcels + spatial neighbors)
         run: node scripts/build-d1-seed.js
       - name: Load parcels into D1
         uses: cloudflare/wrangler-action@v3
@@ -66,6 +90,12 @@ jobs:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           command: d1 execute tcplatmap --remote --file=data/seed/parcels.sql
+      - name: Load parcel neighbors into D1
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: d1 execute tcplatmap --remote --file=data/seed/neighbors.sql
       - name: Build PMTiles and search index
         run: |
           PARCEL_SOURCE=data/parcels-sync.geojson npm run data:build:pmtiles
@@ -93,3 +123,7 @@ jobs:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           command: r2 object put tcplatmap-geometry/map-stats.json --file=data/dist/map-stats.json --remote --content-type=application/json
+      - name: Notify IndexNow (when INDEXNOW_KEY is configured)
+        run: npm run seo:indexnow
+        env:
+          INDEXNOW_KEY: ${{ secrets.INDEXNOW_KEY }}

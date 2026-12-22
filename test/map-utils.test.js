@@ -42,3 +42,18 @@ test("sales are normalized to newest-first regardless of API order", async () =>
   assert.deepEqual(sortSalesNewest(ascending).map((row) => row.price), [3, 2, 1]);
   assert.deepEqual(sortSalesNewest(ascending.toReversed()).map((row) => row.price), [3, 2, 1]);
 });
+
+test("URL state supports recent-sales and auctions views, monthsAgoYm, and stacked condo dedupe", async () => {
+  const { dedupeFeaturesByPin, monthsAgoYm, readUrl } = await utils;
+  assert.equal(readUrl("https://buildingtc.com/?view=recent-sales").view, "recent-sales");
+  assert.equal(readUrl("https://buildingtc.com/?view=auctions").view, "auctions");
+  assert.equal(monthsAgoYm(12, new Date("2026-12-21T00:00:00Z")), 202512);
+  assert.equal(monthsAgoYm(36, new Date("2026-12-21T00:00:00Z")), 202312);
+
+  const stacked = dedupeFeaturesByPin([
+    { id: "28-51-1", properties: { pin: "28-51-1", address: "100 FRONT ST UNIT 10" } },
+    { id: "28-51-2", properties: { pin: "28-51-2", address: "100 FRONT ST UNIT 2" } },
+    { id: "28-51-1", properties: { pin: "28-51-1", address: "100 FRONT ST UNIT 10" } },
+  ]);
+  assert.deepEqual(stacked.map((f) => f.properties.pin), ["28-51-2", "28-51-1"]);
+});

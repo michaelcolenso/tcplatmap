@@ -4,10 +4,10 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
     <meta name="theme-color" content="#17352f">
-    <meta name="description" content="Explore Grand Traverse County and Traverse City parcels, property classes, assessed values, building ages, and recorded property sales.">
+    <meta name="description" content="Explore Grand Traverse County and Traverse City parcels, property classes, assessed values, building ages, recent sales, and foreclosure auctions.">
     <link rel="canonical" href="https://buildingtc.com/">
     <meta property="og:title" content="BuildingTC — Traverse City Property Explorer">
-    <meta property="og:description" content="Explore Grand Traverse County and Traverse City parcels, property classes, assessed values, building ages, and recorded property sales.">
+    <meta property="og:description" content="Explore Grand Traverse County and Traverse City parcels, property classes, assessed values, building ages, recent sales, and foreclosure auctions.">
     <meta property="og:url" content="https://buildingtc.com/">
     <meta property="og:type" content="website">
     <title>BuildingTC — Traverse City Property Explorer</title>
@@ -59,13 +59,16 @@
       <label><input type="radio" name="view" value="parcels" checked><span><b>Parcel outlines</b><small>A clear, neutral overview</small></span></label>
       <label><input type="radio" name="view" value="land-use"><span><b>Property class</b><small>Residential, commercial &amp; more</small></span></label>
       <label><input type="radio" name="view" value="assessed-value"><span><b>Assessed value</b><small>Compare public valuations</small></span></label>
-      <label><input type="radio" name="view" value="year-built"><span><b>Year built</b><small>Read the age of the city</small></span></label>
+      <label><input type="radio" name="view" value="year-built"><span><b>Year built</b><small>Read the age of Traverse City</small></span></label>
+      <label><input type="radio" name="view" value="recent-sales"><span><b>Recent sales</b><small>Last 12 months, 3 years &amp; 5 years</small></span></label>
+      <label><input type="radio" name="view" value="auctions"><span><b>Auctions</b><small>Foreclosure &amp; tax-sale parcels</small></span></label>
       <div id="legend"></div>
     </section>
 
     <section id="panel" class="panel" hidden aria-labelledby="parcel-heading">
       <div id="grip" class="grip" tabindex="0" role="button" aria-label="Expand parcel details"><i></i></div>
       <button id="panel-close" class="close" aria-label="Close parcel details">×</button>
+      <div id="unit-picker" class="unit-picker" hidden></div>
       <p class="eyebrow">Property record</p><div id="parcel"></div>
       <details id="sales"><summary>View complete sales history <span>↓</span></summary><div id="sales-content"></div></details>
       <p class="record-note">Public records can contain errors or omissions. Verify important details with the county.</p>
