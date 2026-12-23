@@ -7,13 +7,15 @@ const { Protocol } = window.pmtiles;
 const protocol = new Protocol();
 maplibregl.addProtocol("pmtiles", protocol.tile);
 
-const PARCEL_MINZOOM = 13;
+const PARCEL_FILL_MINZOOM = 9;
+const PARCEL_LINES_MINZOOM = 12.5;
+const PARCEL_INSPECT_MINZOOM = 13;
 const map = new maplibregl.Map({
   container: "map",
   style: "https://tiles.openfreemap.org/styles/positron",
   center: [-85.6206, 44.7631],
   zoom: 14.5,
-  minZoom: 10,
+  minZoom: 9.5,
   maxZoom: 19,
   maxBounds: [[-85.92, 44.48], [-85.24, 45.06]],
   attributionControl: false,
@@ -73,11 +75,9 @@ function hideStatus() {
 
 function updateZoomHint() {
   if (parcelsFailed || !parcelsLoaded) return;
-  if (state.view === "auctions") {
-    hideStatus();
-    return;
-  }
-  if (map.getZoom() < PARCEL_MINZOOM) {
+  // Colored data lenses remain visible at overview zooms; only prompt to zoom
+  // in on neutral parcel outlines where boundaries fade out below z12.5.
+  if (state.view === "parcels" && map.getZoom() < PARCEL_LINES_MINZOOM) {
     showStatus("Zoom in to inspect individual parcels.");
   } else {
     hideStatus();
@@ -98,14 +98,22 @@ function fillOpacityExpression() {
     return [
       "case",
       ["boolean", ["feature-state", "selected"], false], 0.78,
-      ["!=", ["coalesce", ["get", "auction_status"], ""], ""], 0.72,
-      0.08,
+      ["!=", ["coalesce", ["get", "auction_status"], ""], ""], 0.76,
+      0.06,
+    ];
+  }
+  if (state.view === "parcels") {
+    return [
+      "interpolate", ["linear"], ["zoom"],
+      12.4, 0,
+      13, ["case", ["boolean", ["feature-state", "selected"], false], 0.7, 0.08],
     ];
   }
   return [
-    "case",
-    ["boolean", ["feature-state", "selected"], false], 0.7,
-    state.view === "parcels" ? 0.08 : 0.58,
+    "interpolate", ["linear"], ["zoom"],
+    9.5, ["case", ["boolean", ["feature-state", "selected"], false], 0.8, 0.72],
+    13, ["case", ["boolean", ["feature-state", "selected"], false], 0.75, 0.62],
+    16, ["case", ["boolean", ["feature-state", "selected"], false], 0.7, 0.56],
   ];
 }
 
@@ -124,7 +132,7 @@ async function ensureAuctionPoints() {
         source: "auction-points",
         layout: { visibility: state.view === "auctions" ? "visible" : "none" },
         paint: {
-          "circle-radius": ["interpolate", ["linear"], ["zoom"], 10, 5, 15, 9],
+          "circle-radius": ["interpolate", ["linear"], ["zoom"], 9.5, 5, 15, 9],
           "circle-color": ["match", ["get", "status"], "scheduled", "#d63b2a", "#c98a2e"],
           "circle-stroke-color": "#fffdf8",
           "circle-stroke-width": 2,
@@ -172,7 +180,7 @@ function addParcelLayers() {
     type: "fill",
     source: "parcels",
     "source-layer": "parcels",
-    minzoom: PARCEL_MINZOOM,
+    minzoom: PARCEL_FILL_MINZOOM,
     paint: {
       "fill-color": fillExpression(),
       "fill-opacity": fillOpacityExpression(),
@@ -183,7 +191,7 @@ function addParcelLayers() {
     type: "line",
     source: "parcels",
     "source-layer": "parcels",
-    minzoom: PARCEL_MINZOOM,
+    minzoom: PARCEL_LINES_MINZOOM,
     paint: {
       "line-color": [
         "case",
@@ -192,12 +200,21 @@ function addParcelLayers() {
         "#52656b",
       ],
       "line-width": [
-        "case",
-        ["boolean", ["feature-state", "selected"], false], 3,
-        ["boolean", ["feature-state", "hover"], false], 1.6,
-        ["interpolate", ["linear"], ["zoom"], PARCEL_MINZOOM, 0.25, 18, 1],
+        "interpolate", ["linear"], ["zoom"],
+        PARCEL_LINES_MINZOOM, [
+          "case",
+          ["boolean", ["feature-state", "selected"], false], 2.5,
+          ["boolean", ["feature-state", "hover"], false], 1.4,
+          0.35,
+        ],
+        18, [
+          "case",
+          ["boolean", ["feature-state", "selected"], false], 3.5,
+          ["boolean", ["feature-state", "hover"], false], 2,
+          1.1,
+        ],
       ],
-      "line-opacity": ["interpolate", ["linear"], ["zoom"], PARCEL_MINZOOM, 0.2, 15, 0.5, 18, 0.8],
+      "line-opacity": ["interpolate", ["linear"], ["zoom"], PARCEL_LINES_MINZOOM, 0, 13.5, 0.25, 15, 0.5, 18, 0.8],
     },
   });
   if (state.view === "auctions") ensureAuctionPoints();
@@ -270,6 +287,11 @@ function select(f, { push = true, stacked = [] } = {}) {
 
 map.on("mousemove", "parcel-fill", (e) => {
   if (!matchMedia("(hover:hover)").matches) return;
+  if (map.getZoom() < PARCEL_INSPECT_MINZOOM) {
+    clearFeature("hovered");
+    map.getCanvas().style.cursor = state.view === "parcels" ? "" : "zoom-in";
+    return;
+  }
   const f = e.features[0];
   if (state.hovered?.id !== f.id) {
     clearFeature("hovered");
@@ -285,7 +307,12 @@ map.on("mouseleave", "parcel-fill", () => {
 map.on("click", (e) => {
   if (map.getLayer("auction-dots") && map.queryRenderedFeatures(e.point, { layers: ["auction-dots"] }).length) return;
   const hits = hitAll(e.point, e.originalEvent.pointerType === "touch");
-  if (hits.length) select(hits[0], { push: true, stacked: hits });
+  if (!hits.length) return;
+  if (map.getZoom() < PARCEL_INSPECT_MINZOOM) {
+    map.flyTo({ center: e.lngLat, zoom: 14.5 });
+    return;
+  }
+  select(hits[0], { push: true, stacked: hits });
 });
 
 const money = (v) => (Number(v) ? new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(v) : "Unknown");
