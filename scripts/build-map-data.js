@@ -74,8 +74,8 @@ if (mode === "pmtiles" || mode === "all") {
   fs.writeFileSync(ndjson, features.map(JSON.stringify).join("\n"));
   const result = spawnSync(process.env.TIPPECANOE || "tippecanoe", [
     "-o", path.join(out, "parcels.pmtiles"), "--force", "--name=Grand Traverse County parcels",
-    "--layer=parcels", "--minimum-zoom=12", "--maximum-zoom=16",
-    "--drop-densest-as-needed", "--extend-zooms-if-still-dropping",
+    "--layer=parcels", "--minimum-zoom=9", "--maximum-zoom=16",
+    "--coalesce-densest-as-needed", "--extend-zooms-if-still-dropping",
     "--simplification=10", "--detect-shared-borders", ndjson,
   ], { stdio: "inherit" });
   fs.rmSync(ndjson, { force: true });
